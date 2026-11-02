@@ -39,3 +39,4 @@ USING (true);
 CREATE POLICY "Users can delete messages" 
 ON public.messages FOR DELETE 
 USING (true);
+
