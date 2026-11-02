@@ -21,7 +21,8 @@ Squad-Backend/
 │   ├── 005_add_cleared_at_to_squad_members.sql      # Per-member cleared_at timestamp for chat clear
 │   ├── 006_add_connected_tools_to_squads.sql       # JSONB connected_tools column on squads
 │   ├── 007_enable_cross_device_realtime_and_preferences.sql # Cross-device sync & profile preferences
-│   └── 008_add_avatar_url_bio_and_storage_bucket.sql# Avatars storage bucket & RLS policies
+│   ├── 008_add_avatar_url_bio_and_storage_bucket.sql# Avatars storage bucket & RLS policies
+│   └── 009_add_whatsapp_features_and_rpc_functions.sql # WhatsApp metadata & RPC read/deliver/delete functions
 └── README.md
 ```
 
@@ -51,6 +52,7 @@ Squad-Backend/
 | `006_add_connected_tools_to_squads.sql` | Adds `connected_tools JSONB` to persist squad-level Model Context Protocol (MCP) gateways. | `public.squads(connected_tools)` |
 | `007_enable_cross_device_realtime_and_preferences.sql` | Adds `preferences JSONB` to profiles and adds `squad_members`, `squads`, and `profiles` to Realtime. | `public.profiles(preferences)`, `supabase_realtime` |
 | `008_add_avatar_url_bio_and_storage_bucket.sql` | Adds `avatar_url` & `bio` columns, creates the `avatars` storage bucket, and configures storage policies. | `public.profiles`, `storage.buckets`, `storage.objects` |
+| `009_add_whatsapp_features_and_rpc_functions.sql` | Adds WhatsApp message columns (`reply_to`, `is_pinned`, `is_starred`, `forwarded`, `deleted_for`, `read_by`, `delivered_to`) and 4 RPC functions (`delete_message_for_user`, `delete_multiple_messages_for_user`, `mark_messages_as_delivered`, `mark_messages_as_read`). | `public.messages`, public functions |
 
 ---
 
