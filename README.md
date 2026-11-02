@@ -35,3 +35,4 @@ The backend enforces a three-tier access model within group squads:
 * 👑 **Owner**: Full control, danger zone actions, exclusive ownership transfer, and squad dissolution.
 * 🛡️ **Admin**: Member management, permanent AI agent pool configuration, task approvals (HITL sign-offs), and broadcast mode toggles.
 * 👤 **Member**: Standard conversation participation, emoji reactions, and agent invocation (subject to squad governance policies).
+

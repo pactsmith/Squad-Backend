@@ -105,3 +105,4 @@ USING (true);
 CREATE POLICY "Members can leave or be removed" 
 ON public.squad_members FOR DELETE 
 USING (true);
+
