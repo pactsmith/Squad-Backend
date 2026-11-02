@@ -55,3 +55,4 @@ BEGIN
         FOR DELETE USING (bucket_id = 'avatars');
     END IF;
 END $$;
+
