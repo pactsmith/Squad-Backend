@@ -14,3 +14,4 @@ UPDATE profiles SET username = split_part(email, '@', 1) WHERE username IS NULL;
 
 -- Index for instant username searches
 CREATE INDEX IF NOT EXISTS idx_profiles_username ON profiles (username);
+
