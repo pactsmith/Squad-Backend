@@ -23,7 +23,8 @@ Squad-Backend/
 │   ├── 007_enable_cross_device_realtime_and_preferences.sql # Cross-device sync & profile preferences
 │   ├── 008_add_avatar_url_bio_and_storage_bucket.sql# Avatars storage bucket & RLS policies
 │   ├── 009_add_whatsapp_features_and_rpc_functions.sql # WhatsApp metadata & RPC read/deliver/delete functions
-│   └── 010_add_last_seen_to_profiles.sql            # Online presence & last_seen_at tracking
+│   ├── 010_add_last_seen_to_profiles.sql            # Online presence & last_seen_at tracking
+│   └── 011_add_pagination_indexes_and_read_watermarks.sql # Cursor pagination indexes & O(1) read watermarks
 └── README.md
 ```
 
@@ -55,6 +56,7 @@ Squad-Backend/
 | `008_add_avatar_url_bio_and_storage_bucket.sql` | Adds `avatar_url` & `bio` columns, creates the `avatars` storage bucket, and configures storage policies. | `public.profiles`, `storage.buckets`, `storage.objects` |
 | `009_add_whatsapp_features_and_rpc_functions.sql` | Adds WhatsApp message columns (`reply_to`, `is_pinned`, `is_starred`, `forwarded`, `deleted_for`, `read_by`, `delivered_to`) and 4 RPC functions (`delete_message_for_user`, `delete_multiple_messages_for_user`, `mark_messages_as_delivered`, `mark_messages_as_read`). | `public.messages`, public functions |
 | `010_add_last_seen_to_profiles.sql` | Adds `last_seen_at TIMESTAMPTZ` and presence indexes to `profiles` for real-time online/offline and last-seen status tracking. | `public.profiles(last_seen_at, is_online)` |
+| `011_add_pagination_indexes_and_read_watermarks.sql` | Adds composite pagination indexes on `messages(squad_id, created_at DESC)`, watermark columns on `squad_members`, and atomic `mark_squad_as_read` RPC function. | `public.messages`, `public.squad_members`, public functions |
 
 ---
 
