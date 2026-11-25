@@ -24,6 +24,7 @@ app.add_middleware(
 app.include_router(api_v1_router)
 
 @app.get("/health", tags=["Health & Status"])
+@app.get("/api/v1/health", tags=["Health & Status"])
 async def health_check():
     return {
         "status": "healthy",
