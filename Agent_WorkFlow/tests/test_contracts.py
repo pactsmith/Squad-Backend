@@ -11,6 +11,7 @@ from contracts.validator import (
     validate_decision_input,
     validate_decision_output,
 )
+from main import evaluate_turn
 
 
 def make_valid_input() -> dict:
@@ -170,3 +171,37 @@ def test_invalid_output_bad_mode_urgency_or_reply_mode_none_fails() -> None:
     bad_confidence["decisions"][0]["confidence"] = -0.1
     with pytest.raises(ContractValidationError):
         validate_decision_output(bad_confidence)
+
+    bad_silenced = make_valid_output()
+    bad_silenced["silenced"] = True
+    with pytest.raises(ContractValidationError):
+        validate_decision_output(bad_silenced)
+
+
+def test_tightened_input_depth_and_datetime_checks() -> None:
+    bad_depth = make_valid_input()
+    bad_depth["settings"]["max_agent_depth"] = 2
+    with pytest.raises(ContractValidationError):
+        validate_decision_input(bad_depth)
+
+    bad_dt = make_valid_input()
+    bad_dt["message"]["created_at"] = "not-a-timestamp"
+    with pytest.raises(ContractValidationError):
+        validate_decision_input(bad_dt)
+
+    naive_dt = make_valid_input()
+    naive_dt["message"]["created_at"] = "2026-11-26T00:00:00"
+    with pytest.raises(ContractValidationError):
+        validate_decision_input(naive_dt)
+
+
+def test_main_evaluate_turn_validates_and_silences_by_default() -> None:
+    out = evaluate_turn(make_valid_input())
+    assert out["silenced"] is True
+    assert out["replies"] == []
+    assert out["decisions"][0]["mode"] == "none"
+
+    bad = make_valid_input()
+    del bad["squad_id"]
+    with pytest.raises(ContractValidationError):
+        evaluate_turn(bad)

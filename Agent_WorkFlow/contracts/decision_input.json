@@ -115,6 +115,7 @@
         },
         "created_at": {
           "type": "string",
+          "format": "date-time",
           "minLength": 1
         }
       }
@@ -196,7 +197,7 @@
         "max_agent_depth": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 2
+          "maximum": 1
         },
         "wait_before_speaking_sec": {
           "type": "number",

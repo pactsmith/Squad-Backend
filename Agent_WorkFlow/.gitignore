@@ -17,7 +17,7 @@ htmlcov/
 *.lock
 .agent_service.lock
 
-# Models, embeddings caches, and shadow logs (Rule 5 & Step 8)
+# Models, embeddings caches, shadow logs, and QA scratch (Rule 5 & Step 8)
 models/
 *.onnx
 *.onnx.data
@@ -25,3 +25,4 @@ models/
 *.npz
 *.jsonl
 shadow_logs/
+eval_scratch/

@@ -32,14 +32,14 @@ Copy `.env.example` to `.env` if running locally with overrides (`DRY_RUN=true` 
 
 ## Directory Layout
 
-- `contracts/` — JSON Schemas (`decision_input.json`, `decision_output.json`) and validator
-- `orchestrator/` — deterministic rules, embedding intent matching, SetFit stub, policy, cooldowns
-- `agents/` — agent runtime base class, specialist agents, profiles, prompts, domain examples
-- `tools/` — read-only tool registry & stubs (GitHub, MCP)
-- `llm/` — single adapter supporting `fake` (default), `ollama`, and OpenAI-compatible HTTP
-- `io/` — scenario replay source, Supabase listener, and `DRY_RUN`-safe writer
-- `logging/` — local JSONL shadow decision logger (`shadow_log.py`)
-- `scripts/` — model download & ONNX int8 quantization export scripts
-- `proposed_migrations/` — SQL DDL proposals for review (never auto-executed)
-- `tests/` — unit tests and Hinglish/English scenario suites
-- `docs/` — architecture, tuning guide, and explicit assumptions
+- `contracts/` — JSON Schemas (`decision_input.json`, `decision_output.json`) and runtime validator
+- `orchestrator/` — *(planned)* deterministic rules, embedding intent matching, SetFit stub, policy, cooldowns
+- `agents/` — *(planned)* agent runtime base class, specialist agents (`tech-lead`, `qa-agent`, `product-mgr`), profiles, prompts, domain examples
+- `tools/` — *(planned)* read-only tool registry & stubs (GitHub, MCP)
+- `llm/` — *(planned)* single adapter supporting `fake` (default), `ollama`, and OpenAI-compatible HTTP
+- `io/` — *(planned)* scenario replay source, Supabase listener, and `DRY_RUN`-safe writer
+- `logging/` — *(planned)* local JSONL shadow decision logger (`shadow_log.py`)
+- `scripts/` — *(planned)* model download & ONNX int8 quantization export scripts
+- `proposed_migrations/` — *(planned)* SQL DDL proposals for review (never auto-executed)
+- `tests/` — unit tests (`test_contracts.py`; `scenarios/` planned)
+- `docs/` — `ASSUMPTIONS.md` (`DESIGN.md` and `TUNING.md` planned)
