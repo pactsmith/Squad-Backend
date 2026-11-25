@@ -1,0 +1,24 @@
+{
+  "agent_id": "product-mgr",
+  "display_name": "Product Manager",
+  "synthetic": true,
+  "review_note": "SYNTHETIC STARTER DOMAIN SET — Human review required before production routing.",
+  "examples": [
+    "is sprint mein kaunse features ship karne hain aur scope kya rahega?",
+    "user onboarding drop-off kam karne ke liye flow simplify karna hai",
+    "acceptance criteria clear karo ki silent mode default behavior kya hoga",
+    "customer feedback aaya hai ki notifications bahut noisy ho rahe hain",
+    "milestone release priority: security fixes pehle ya naya dashboard pehle?",
+    "success metrics aur retention KPI define karne hain Q4 launch ke liye",
+    "stakeholder demo ke liye kaunsa user journey ready rakhna chahiye?",
+    "feature prioritization: CSV export ko backlog mein daalein kya?",
+    "what is the user impact if we delay voice calling to phase two?",
+    "clarifying product requirements and edge-case UX for squad invites",
+    "roadmap tradeoff between fast prototype delivery and multi-tenant scale",
+    "which KPI tracks whether agent suggestions reduce response time?",
+    "user story breakdown for message pinning and unread watermarks",
+    "need launch readiness sign-off criteria from engineering and QA",
+    "how should pricing tiers gate specialist agents per workspace?",
+    "customer pain point: users get confused when errors fail silently"
+  ]
+}

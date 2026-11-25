@@ -1,0 +1,25 @@
+{
+  "intent": "joke",
+  "synthetic": true,
+  "review_note": "SYNTHETIC STARTER SET — Human review required before production tuning.",
+  "examples": [
+    "bhai production pe directly push kar diya bina test ke haha",
+    "mera code itna clean hai ki compiler bhi confused hai lol",
+    "monday morning standup se zyada neend kisi cheez me nahi aati",
+    "aaj phir cache clear kiya aur bug gayab ho gaya magic",
+    "chai piyo aur code bhool jao aaj friday hai",
+    "developer ka sabse bada jhoot: works on my machine",
+    "deadline kal hai aur main abhi tak coffee dhoondh raha hu",
+    "git force push friday shaam ko karne ka alag hi maza hai",
+    "agar ye test pass ho gaya toh main aaj party dunga",
+    "bhai tu developer hai ya magician, bug dikhta hi nahi",
+    "documentation likhna kal pe chhod dete hain jaise roz karte hain",
+    "mera laptop heater ban gaya docker chalate chalate",
+    "senior dev ne bola simple 5 minute ka change hai, 4 ghante ho gaye",
+    "that CSS fix broke the footer again classic",
+    "I fixed one bug and created three new features by mistake",
+    "just kidding I would never deploy straight to main on Friday",
+    "our staging server runs purely on hopes and restarts",
+    "client wants AI blockchain metaverse by tomorrow morning lol"
+  ]
+}

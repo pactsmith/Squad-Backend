@@ -1,0 +1,24 @@
+{
+  "agent_id": "tech-lead",
+  "display_name": "Tech Lead",
+  "synthetic": true,
+  "review_note": "SYNTHETIC STARTER DOMAIN SET — Human review required before production routing.",
+  "examples": [
+    "system architecture aur service boundaries kaise split karni chahiye?",
+    "API latency badh rahi hai database query indexing check karna padega",
+    "PR review mein tight coupling aur circular imports dikh rahe hain",
+    "WebSocket reconnection backoff aur idempotency design final karna hai",
+    "production 502 outage ka root cause nginx timeout ya worker crash lag raha hai",
+    "Postgres RLS policy recursive query loop create kar rahi hai",
+    "monolith service ko async queue pe offload karna better rahega kya?",
+    "error handling aur circuit breaker timeout threshold kitna rakhna chahiye?",
+    "code review feedback: extract shared helper instead of duplicating retry logic",
+    "how should we partition the messages table for cursor pagination?",
+    "memory leak in background worker pool after reconnect",
+    "security review: avoid interpolating user input into query filters",
+    "Docker build failing due to missing native dependency lockfile",
+    "should this service expose REST endpoints or stream events over SSE?",
+    "database migration rollback strategy needs foreign key safety checks",
+    "rate limiting middleware is rejecting bursts from valid clients"
+  ]
+}

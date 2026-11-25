@@ -1,0 +1,4 @@
+# Optional full PyTorch -> ONNX -> int8 Optimum export dependencies (not needed for runtime inference)
+optimum[onnxruntime]>=1.23.0
+transformers>=4.44.0
+torch>=2.3.0

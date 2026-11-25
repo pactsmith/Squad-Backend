@@ -33,13 +33,13 @@ Copy `.env.example` to `.env` if running locally with overrides (`DRY_RUN=true` 
 ## Directory Layout
 
 - `contracts/` — JSON Schemas (`decision_input.json`, `decision_output.json`) and runtime validator
-- `orchestrator/` — `rules.py` deterministic rules implemented (`embeddings.py`, `classifier.py`, `policy.py`, `cooldown.py`, `intents/` planned)
-- `agents/` — *(planned)* agent runtime base class, specialist agents (`tech-lead`, `qa-agent`, `product-mgr`), profiles, prompts, domain examples
+- `orchestrator/` — `rules.py`, `embeddings.py`, `classifier.py` (stub), `config.py`, `intents/*.json` implemented (`policy.py`, `cooldown.py` planned)
+- `agents/` — `domains/*.json` starter domain sets implemented (`base.py`, `techlead.py`, `qa.py`, `product.py`, `profiles/`, `prompts/` planned)
 - `tools/` — *(planned)* read-only tool registry & stubs (GitHub, MCP)
 - `llm/` — *(planned)* single adapter supporting `fake` (default), `ollama`, and OpenAI-compatible HTTP
 - `io/` — *(planned)* scenario replay source, Supabase listener, and `DRY_RUN`-safe writer
 - `logging/` — *(planned)* local JSONL shadow decision logger (`shadow_log.py`)
-- `scripts/` — *(planned)* model download & ONNX int8 quantization export scripts
+- `scripts/` — `export_models.py`, `download_models.sh` (exports/quantizes `intfloat/multilingual-e5-small` into gitignored `models/`)
 - `proposed_migrations/` — *(planned)* SQL DDL proposals for review (never auto-executed)
-- `tests/` — unit tests (`test_contracts.py`; `scenarios/` planned)
+- `tests/` — `test_contracts.py`, `test_rules.py`, `test_embeddings.py` (`scenarios/` planned)
 - `docs/` — `ASSUMPTIONS.md` (`DESIGN.md` and `TUNING.md` planned)

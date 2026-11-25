@@ -1,0 +1,23 @@
+{
+  "intent": "open_question",
+  "synthetic": true,
+  "review_note": "SYNTHETIC STARTER SET — Human review required before production tuning.",
+  "examples": [
+    "kya hum token expiry 15 minutes rakhein ya 1 hour rakhein?",
+    "is sprint mein dark mode lena chahiye ya next release mein shift karein?",
+    "Postgres mein JSONB use karna better hoga ya separate table banana chahiye?",
+    "staging environment ka naya URL kisne set kiya aur kaha milega?",
+    "retry logic exponential backoff ke saath lagana chahiye kya?",
+    "ye API endpoint paginated hona chahiye ya cursor-based banayein?",
+    "kisi ko pata hai ye flaky integration test sirf CI mein kyun fail hota hai?",
+    "release notes ke liye acceptance criteria final ho gaye kya?",
+    "should we keep WebSocket reconnect backoff capped at 30 seconds?",
+    "which schema migration handles user profile search indexing?",
+    "does anyone know why the staging seed script drops existing test users?",
+    "how should we handle backward compatibility for v1 mobile clients?",
+    "are we supporting CSV export in this milestone or only JSON?",
+    "what threshold should trigger the high latency alert on the API gateway?",
+    "where is the single source of truth for squad permissions stored?",
+    "can someone confirm whether guest users are allowed in public squads?"
+  ]
+}

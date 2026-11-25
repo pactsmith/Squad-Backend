@@ -1,0 +1,23 @@
+{
+  "intent": "sarcasm",
+  "synthetic": true,
+  "review_note": "SYNTHETIC STARTER SET — Human review required before production tuning.",
+  "examples": [
+    "wah bhai kya kamaal ka code likha hai bina ek bhi comment ke",
+    "haan bilkul 2000 line ka single function hi best architecture hota hai",
+    "zabardast deployment tha aadhe ghante mein hi site baith gayi",
+    "shabaash bina staging pe test kiye seedha live kar diya",
+    "kya baat hai hardcoded password repo mein daal ke security badha di",
+    "bahut badhiya 5 second ki query ko 50 second bana diya",
+    "haan haan client toh wait karta hi rehta hai hamare hisaab se",
+    "ekdum top class UX hai button click karne ke baad kuch hota hi nahi",
+    "great job breaking login right before the investor demo",
+    "oh awesome another urgent meeting that could have been two lines in chat",
+    "love how the error message literally just says something went wrong",
+    "brilliant idea skipping unit tests to save ten minutes",
+    "wow zero documentation and zero tests truly enterprise grade",
+    "amazing uptime if we ignore every afternoon outage",
+    "bilkul sahi time pe laptop update shuru hua jab call join karni thi",
+    "waah kya speed hai spinner ghoomta hi ja raha hai subah se"
+  ]
+}

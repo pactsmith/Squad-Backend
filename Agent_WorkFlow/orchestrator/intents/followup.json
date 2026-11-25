@@ -1,0 +1,23 @@
+{
+  "intent": "followup",
+  "synthetic": true,
+  "review_note": "SYNTHETIC STARTER SET — Human review required before production tuning.",
+  "examples": [
+    "kal jo memory leak pe baat hui thi uska kya update hai?",
+    "us staging 502 issue ka root cause mila kya abhi tak?",
+    "pichle wale PR review comments resolve ho gaye kya?",
+    "ispar aur detail mein bata sakte ho ki rollback kaise hoga?",
+    "jo security audit findings aaye the unme se kitne fix ho chuke?",
+    "woh load test report share karne wale the, ready hui kya?",
+    "abhi jo solution discuss kiya uske edge cases kya honge?",
+    "haan par agar network drop ho jaye beech mein toh retry kaise chalega?",
+    "following up on the migration plan we discussed yesterday",
+    "did that cache invalidation fix resolve the stale profile bug?",
+    "what happened to the QA checklist for the notification flow?",
+    "any progress on the latency benchmark since this morning?",
+    "could you elaborate on the second option you mentioned earlier?",
+    "so after enabling RLS, how do background workers authenticate?",
+    "checking back on whether the staging token issue got sorted",
+    "what are the next steps after we ship this hotfix?"
+  ]
+}

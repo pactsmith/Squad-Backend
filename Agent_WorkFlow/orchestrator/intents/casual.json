@@ -1,0 +1,23 @@
+{
+  "intent": "casual",
+  "synthetic": true,
+  "review_note": "SYNTHETIC STARTER SET — Human review required before production tuning.",
+  "examples": [
+    "good morning team kaise ho sab log",
+    "lunch break le raha hu 30 minutes mein wapas aata hu",
+    "aaj bahar bahut baarish ho rahi hai traffic jam hoga shaam ko",
+    "koi chai peene chalega kya canteen mein",
+    "happy weekend everyone monday ko milte hain",
+    "mera internet thoda slow chal raha hai aaj subah se",
+    "congrats on wrapping up the week nicely team",
+    "heading out for a quick doctor appointment back in an hour",
+    "happy birthday to everyone celebrating this month",
+    "anyone watched the cricket match last night",
+    "good night folks signing off for today",
+    "grabbing a quick coffee before the afternoon sync",
+    "aaj thand badh gayi hai office mein AC band karwa do",
+    "kal chhutti hai sab aaram se sona",
+    "just reached home safely talk tomorrow",
+    "thanks everyone for pitching in today"
+  ]
+}

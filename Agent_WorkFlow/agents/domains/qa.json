@@ -1,0 +1,24 @@
+{
+  "agent_id": "qa-agent",
+  "display_name": "QA Agent",
+  "synthetic": true,
+  "review_note": "SYNTHETIC STARTER DOMAIN SET — Human review required before production routing.",
+  "examples": [
+    "staging pe regression suite fail ho raha hai login edge case toot gaya",
+    "empty input aur special characters pe form crash ho raha hai",
+    "release se pehle sanity checklist aur bug verification complete karna hai",
+    "ye flaky test CI mein kabhi pass kabhi fail kyun ho raha hai?",
+    "repro steps: slow 3G network pe duplicate message send ho jata hai",
+    "mobile screen pe modal scroll nahi ho raha UI bug lag raha hai",
+    "offline queue flush hone ke baad duplicate entries dikh rahi hain",
+    "boundary test case missing hai max length aur null values ke liye",
+    "smoke tests failed on staging after the auth token change",
+    "what test scenarios cover two users across separate squads?",
+    "regression bug: deleted messages still reappear on hard refresh",
+    "need negative test cases for invalid payloads and unauthorized access",
+    "acceptance verification for password reset link expiration",
+    "cross-browser check failing on Safari WebSocket reconnect",
+    "test coverage gap in retry backoff when server returns 429",
+    "confirming whether the hotfix verified all open P1 bug tickets"
+  ]
+}
