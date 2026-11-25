@@ -1,5 +1,11 @@
-from .profiles_repo import profiles_repo, ProfilesRepository
-from .squads_repo import squads_repo, SquadsRepository
-from .messages_repo import messages_repo, MessagesRepository
+from .profiles_repo import ProfilesRepository, profiles_repo
+from .squads_repo import SquadsRepository, squads_repo
+from .messages_repo import MessagesRepository, messages_repo
+from .mcp_repo import McpRepository, mcp_repo
 
-__all__ = ["profiles_repo", "ProfilesRepository", "squads_repo", "SquadsRepository", "messages_repo", "MessagesRepository"]
+__all__ = [
+    "ProfilesRepository", "profiles_repo",
+    "SquadsRepository", "squads_repo",
+    "MessagesRepository", "messages_repo",
+    "McpRepository", "mcp_repo"
+]

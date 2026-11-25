@@ -13,5 +13,9 @@ class AgentDeliberationResponse(BaseModel):
     agent_id: str
     agent_name: str
     reply: str
+    tool_used: Optional[str] = None
+    tool_result: Optional[Dict[str, Any]] = None
+    action_required: Optional[str] = None
+    pending_action: Optional[Dict[str, Any]] = None
     actions: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
     metadata: Optional[Dict[str, Any]] = Field(default_factory=dict)
