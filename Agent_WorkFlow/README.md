@@ -33,7 +33,7 @@ Copy `.env.example` to `.env` if running locally with overrides (`DRY_RUN=true` 
 ## Directory Layout
 
 - `contracts/` — JSON Schemas (`decision_input.json`, `decision_output.json`) and runtime validator
-- `orchestrator/` — *(planned)* deterministic rules, embedding intent matching, SetFit stub, policy, cooldowns
+- `orchestrator/` — `rules.py` deterministic rules implemented (`embeddings.py`, `classifier.py`, `policy.py`, `cooldown.py`, `intents/` planned)
 - `agents/` — *(planned)* agent runtime base class, specialist agents (`tech-lead`, `qa-agent`, `product-mgr`), profiles, prompts, domain examples
 - `tools/` — *(planned)* read-only tool registry & stubs (GitHub, MCP)
 - `llm/` — *(planned)* single adapter supporting `fake` (default), `ollama`, and OpenAI-compatible HTTP
