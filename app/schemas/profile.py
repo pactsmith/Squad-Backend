@@ -1,15 +1,18 @@
 from typing import Optional, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 class ProfileBase(BaseModel):
-    email: str
+    model_config = ConfigDict(extra="allow")
+    id: Optional[str] = None
+    email: Optional[str] = None
     username: Optional[str] = None
     full_name: Optional[str] = None
+    name: Optional[str] = None
     role_title: Optional[str] = Field(default="Software Engineer")
     avatar_initials: Optional[str] = None
     avatar_url: Optional[str] = None
     bio: Optional[str] = None
-    is_online: Optional[bool] = True
+    is_online: Optional[bool] = None
     preferences: Optional[Dict[str, Any]] = Field(default_factory=dict)
 
 class ProfileCreateOrUpdate(ProfileBase):

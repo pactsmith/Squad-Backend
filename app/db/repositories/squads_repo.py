@@ -10,7 +10,7 @@ class SquadsRepository:
     def list_for_user(self, user_id: str) -> List[Dict[str, Any]]:
         # Find all squad memberships for this user
         memberships_res = self.client.from_("squad_members").select(
-            "squad_id, role, cleared_at, joined_at"
+            "squad_id, user_id, role, is_pinned, is_archived, is_muted, is_favourite, is_unread, cleared_at, joined_at"
         ).eq("user_id", user_id).execute()
         
         memberships = memberships_res.data or []
@@ -32,6 +32,15 @@ class SquadsRepository:
                 squad_obj["name"] = squad_obj.get("title") or squad_obj.get("name")
                 squad_obj["title"] = squad_obj.get("title") or squad_obj.get("name")
                 squad_obj["icon"] = squad_obj.get("icon") or squad_obj.get("avatar_emoji") or "hub"
+                squad_obj["ownerId"] = squad_obj.get("owner_id")
+                squad_obj["permanentAgentIds"] = squad_obj.get("permanent_agent_ids") or []
+                squad_obj["connectedTools"] = squad_obj.get("connected_tools") or []
+                squad_obj["isPinned"] = bool(m.get("is_pinned", False))
+                squad_obj["isArchived"] = bool(m.get("is_archived", False))
+                squad_obj["isMuted"] = bool(m.get("is_muted", False))
+                squad_obj["isFavourite"] = bool(m.get("is_favourite", False))
+                squad_obj["isUnread"] = bool(m.get("is_unread", False))
+                squad_obj["clearedAt"] = m.get("cleared_at")
                 results.append(squad_obj)
         return results
 
@@ -42,33 +51,34 @@ class SquadsRepository:
             data["name"] = data.get("title") or data.get("name")
             data["title"] = data.get("title") or data.get("name")
             data["icon"] = data.get("icon") or data.get("avatar_emoji") or "hub"
+            data["ownerId"] = data.get("owner_id")
+            data["permanentAgentIds"] = data.get("permanent_agent_ids") or []
+            data["connectedTools"] = data.get("connected_tools") or []
         return data
 
     def create(self, squad_data: Dict[str, Any], creator_id: Optional[str] = None) -> Dict[str, Any]:
         squad_id = squad_data.get("id") or str(uuid.uuid4())
         title = squad_data.get("title") or squad_data.get("name", "New Squad")
         icon = squad_data.get("icon") or squad_data.get("avatar_emoji") or "hub"
-        
+        owner = creator_id or squad_data.get("owner_id") or squad_data.get("ownerId")
+
         payload = {
             "id": squad_id,
             "title": title,
             "description": squad_data.get("description", ""),
             "icon": icon,
             "type": squad_data.get("type", "group"),
-            "tags": squad_data.get("tags", []),
-            "governance": squad_data.get("governance", {
+            "tags": squad_data.get("tags") or ["General"],
+            "governance": squad_data.get("governance") or {
                 "membersCanInvite": True,
                 "adminOnlyMessaging": False,
                 "requireAdminApprovalForTasks": True,
                 "aiRecordingConsentRequired": True,
                 "allowMemberAgentInvoking": True
-            }),
+            },
             "permanent_agent_ids": squad_data.get("permanent_agent_ids") or squad_data.get("permanentAgentIds", ["backend-eng", "qa-agent"]),
-            "connected_tools": squad_data.get("connected_tools", [])
+            "connected_tools": squad_data.get("connected_tools") or squad_data.get("connectedTools", [])
         }
-        owner = creator_id or squad_data.get("owner_id")
-        if owner:
-            payload["owner_id"] = owner
 
         res = self.client.from_("squads").insert(payload).execute()
         new_squad = res.data[0] if (res.data and len(res.data) > 0) else payload
@@ -78,7 +88,12 @@ class SquadsRepository:
             self.client.from_("squad_members").upsert({
                 "squad_id": new_squad["id"],
                 "user_id": owner,
-                "role": "owner"
+                "role": "owner",
+                "is_pinned": False,
+                "is_archived": False,
+                "is_muted": False,
+                "is_favourite": False,
+                "is_unread": False
             }).execute()
 
         # Add initial members if provided
@@ -88,35 +103,48 @@ class SquadsRepository:
                 self.client.from_("squad_members").upsert({
                     "squad_id": new_squad["id"],
                     "user_id": uid,
-                    "role": "member"
+                    "role": "member",
+                    "is_pinned": False,
+                    "is_archived": False,
+                    "is_muted": False,
+                    "is_favourite": False,
+                    "is_unread": False
                 }).execute()
 
         new_squad["title"] = title
         new_squad["name"] = title
         new_squad["icon"] = icon
+        new_squad["ownerId"] = owner
         return new_squad
 
     def update(self, squad_id: str, update_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        # Normalize fields
         payload = {}
         if "title" in update_data or "name" in update_data:
             payload["title"] = update_data.get("title") or update_data.get("name")
+        if "description" in update_data and update_data["description"] is not None:
+            payload["description"] = update_data["description"]
         if "icon" in update_data or "avatar_emoji" in update_data:
             payload["icon"] = update_data.get("icon") or update_data.get("avatar_emoji")
-        if "description" in update_data:
-            payload["description"] = update_data["description"]
-        if "tags" in update_data:
+        if "tags" in update_data and update_data["tags"] is not None:
             payload["tags"] = update_data["tags"]
-        if "governance" in update_data:
+        if "governance" in update_data and update_data["governance"] is not None:
             payload["governance"] = update_data["governance"]
-        if "connected_tools" in update_data:
+        if "connected_tools" in update_data and update_data["connected_tools"] is not None:
             payload["connected_tools"] = update_data["connected_tools"]
-        if "permanent_agent_ids" in update_data:
+        elif "connectedTools" in update_data and update_data["connectedTools"] is not None:
+            payload["connected_tools"] = update_data["connectedTools"]
+        if "permanent_agent_ids" in update_data and update_data["permanent_agent_ids"] is not None:
             payload["permanent_agent_ids"] = update_data["permanent_agent_ids"]
+        elif "permanentAgentIds" in update_data and update_data["permanentAgentIds"] is not None:
+            payload["permanent_agent_ids"] = update_data["permanentAgentIds"]
 
         if payload:
             res = self.client.from_("squads").update(payload).eq("id", squad_id).execute()
-            return res.data[0] if (res.data and len(res.data) > 0) else payload
+            row = res.data[0] if (res.data and len(res.data) > 0) else payload
+            row["title"] = row.get("title") or row.get("name")
+            row["name"] = row.get("title") or row.get("name")
+            row["icon"] = row.get("icon") or row.get("avatar_emoji")
+            return row
         return self.get_by_id(squad_id)
 
     def delete(self, squad_id: str) -> bool:
@@ -125,7 +153,7 @@ class SquadsRepository:
 
     def get_members(self, squad_id: str) -> List[Dict[str, Any]]:
         res = self.client.from_("squad_members").select(
-            "squad_id, user_id, role, cleared_at, joined_at, profiles(id, full_name, username, email, avatar_url, role_title, is_online, last_seen_at)"
+            "squad_id, user_id, role, cleared_at, joined_at, is_pinned, is_archived, is_muted, is_favourite, is_unread, profiles(id, full_name, username, email, avatar_url, role_title, is_online, last_seen_at)"
         ).eq("squad_id", squad_id).execute()
         return res.data or []
 
@@ -147,7 +175,22 @@ class SquadsRepository:
         }).eq("squad_id", squad_id).eq("user_id", user_id).execute()
         return res.data[0] if (res.data and len(res.data) > 0) else {"role": role}
 
+    def update_member_chat_state(self, squad_id: str, user_id: str, state_data: Dict[str, Any]) -> Dict[str, Any]:
+        payload = {}
+        for key in ["is_pinned", "is_archived", "is_muted", "is_favourite", "is_unread", "cleared_at"]:
+            camel = "".join(w.capitalize() if i > 0 else w for i, w in enumerate(key.split("_")))
+            if key in state_data:
+                payload[key] = state_data[key]
+            elif camel in state_data:
+                payload[key] = state_data[camel]
+
+        if payload:
+            res = self.client.from_("squad_members").update(payload).eq("squad_id", squad_id).eq("user_id", user_id).execute()
+            return res.data[0] if (res.data and len(res.data) > 0) else payload
+        return {"status": "unchanged"}
+
     def update_connected_tools(self, squad_id: str, tools: List[Dict[str, Any]]) -> Dict[str, Any]:
-        return self.update(squad_id, {"connected_tools": tools})
+        res = self.client.from_("squads").update({"connected_tools": tools}).eq("id", squad_id).execute()
+        return res.data[0] if (res.data and len(res.data) > 0) else {"connected_tools": tools}
 
 squads_repo = SquadsRepository()

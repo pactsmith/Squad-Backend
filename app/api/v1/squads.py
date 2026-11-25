@@ -1,7 +1,14 @@
 from fastapi import APIRouter, HTTPException, Query
 from typing import Optional, List, Dict, Any
 from app.db.repositories.squads_repo import squads_repo
-from app.schemas.squad import SquadCreate, SquadUpdate, AddMemberRequest, UpdateMemberRoleRequest, UpdateToolsRequest
+from app.schemas.squad import (
+    SquadCreate,
+    SquadUpdate,
+    AddMemberRequest,
+    UpdateMemberRoleRequest,
+    SquadMemberStateUpdate,
+    UpdateToolsRequest
+)
 
 router = APIRouter(prefix="/squads", tags=["Squads & Workspaces"])
 
@@ -61,6 +68,12 @@ async def remove_squad_member(squad_id: str, user_id: str):
 async def update_squad_member_role(squad_id: str, user_id: str, req: UpdateMemberRoleRequest):
     """Update a member's role (owner, admin, member)."""
     res = squads_repo.update_member_role(squad_id, user_id, req.role)
+    return {"data": res}
+
+@router.patch("/{squad_id}/members/{user_id}/state")
+async def update_member_chat_state(squad_id: str, user_id: str, req: SquadMemberStateUpdate):
+    """Update a member's private chat state (pinned, archived, muted, favourite, unread, cleared_at)."""
+    res = squads_repo.update_member_chat_state(squad_id, user_id, req.model_dump(exclude_unset=True))
     return {"data": res}
 
 @router.put("/{squad_id}/tools")

@@ -40,6 +40,8 @@ class MessagesRepository:
 
         # Reverse to return in chronological ascending order
         rows.reverse()
+        for r in rows:
+            r["content"] = r.get("text") or r.get("content") or ""
         return rows
 
     def create(self, message_data: Dict[str, Any]) -> Dict[str, Any]:
@@ -57,37 +59,41 @@ class MessagesRepository:
             "role_title": role_title,
             "text": text_content,
             "type": message_data.get("type", "message"),
-            "is_agent": message_data.get("is_agent", False) or (message_data.get("sender_type") == "agent"),
+            "is_agent": bool(message_data.get("is_agent") or (message_data.get("sender_type") == "agent")),
             "agent_id": message_data.get("agent_id"),
             "tool_used": message_data.get("tool_used"),
-            "reactions": message_data.get("reactions", {})
+            "reactions": message_data.get("reactions") or {}
         }
         if "reply_to" in message_data and message_data["reply_to"]:
             payload["reply_to"] = message_data["reply_to"]
-        if "forwarded" in message_data:
-            payload["forwarded"] = message_data["forwarded"]
+        if "forwarded" in message_data and message_data["forwarded"] is not None:
+            payload["forwarded"] = bool(message_data["forwarded"])
 
         res = self.client.from_("messages").insert(payload).execute()
-        return res.data[0] if (res.data and len(res.data) > 0) else payload
+        row = res.data[0] if (res.data and len(res.data) > 0) else payload
+        row["content"] = row.get("text") or text_content
+        return row
 
     def update(self, message_id: str, update_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         payload = {}
         if "text" in update_data or "content" in update_data:
             payload["text"] = update_data.get("text") or update_data.get("content")
-        if "reactions" in update_data:
+        if "reactions" in update_data and update_data["reactions"] is not None:
             payload["reactions"] = update_data["reactions"]
-        if "is_pinned" in update_data:
+        if "is_pinned" in update_data and update_data["is_pinned"] is not None:
             payload["is_pinned"] = update_data["is_pinned"]
-        if "is_starred" in update_data:
+        if "is_starred" in update_data and update_data["is_starred"] is not None:
             payload["is_starred"] = update_data["is_starred"]
-        if "forwarded" in update_data:
+        if "forwarded" in update_data and update_data["forwarded"] is not None:
             payload["forwarded"] = update_data["forwarded"]
-        if "deleted_for" in update_data:
+        if "deleted_for" in update_data and update_data["deleted_for"] is not None:
             payload["deleted_for"] = update_data["deleted_for"]
 
         if payload:
             res = self.client.from_("messages").update(payload).eq("id", message_id).execute()
-            return res.data[0] if (res.data and len(res.data) > 0) else payload
+            row = res.data[0] if (res.data and len(res.data) > 0) else payload
+            row["content"] = row.get("text") or ""
+            return row
         return None
 
     def toggle_reaction(self, message_id: str, user_id: str, emoji: str) -> Dict[str, Any]:
@@ -101,63 +107,80 @@ class MessagesRepository:
                 cleaned_reactions[em] = filtered
 
         current_users = reactions.get(emoji, [])
-        if user_id not in current_users:
-            if emoji not in cleaned_reactions:
-                cleaned_reactions[emoji] = []
-            cleaned_reactions[emoji].append(user_id)
+        if user_id in current_users:
+            pass  # removed in cleaned_reactions
+        else:
+            cleaned_reactions[emoji] = [*cleaned_reactions.get(emoji, []), user_id]
 
-        self.update(message_id, {"reactions": cleaned_reactions})
+        self.client.from_("messages").update({"reactions": cleaned_reactions}).eq("id", message_id).execute()
         return cleaned_reactions
 
     def delete_for_user(self, message_id: str, user_id: str) -> bool:
-        try:
-            self.client.rpc("delete_message_for_user", {"p_message_id": message_id, "p_user_id": user_id}).execute()
-        except Exception:
-            msg = self.client.from_("messages").select("deleted_for").eq("id", message_id).maybe_single().execute()
-            del_list = list(set(((msg.data or {}).get("deleted_for") or []) + [user_id]))
-            self.client.from_("messages").update({"deleted_for": del_list}).eq("id", message_id).execute()
-        return True
-
-    def delete_multiple_for_user(self, message_ids: List[str], user_id: str) -> bool:
-        try:
-            self.client.rpc("delete_multiple_messages_for_user", {"p_message_ids": message_ids, "p_user_id": user_id}).execute()
-        except Exception:
-            for mid in message_ids:
-                self.delete_for_user(mid, user_id)
+        msg_res = self.client.from_("messages").select("deleted_for").eq("id", message_id).maybe_single().execute()
+        deleted_for = (msg_res.data or {}).get("deleted_for") or []
+        if user_id not in deleted_for:
+            deleted_for.append(user_id)
+            self.client.from_("messages").update({"deleted_for": deleted_for}).eq("id", message_id).execute()
         return True
 
     def delete_for_everyone(self, message_id: str) -> bool:
         self.client.from_("messages").delete().eq("id", message_id).execute()
         return True
 
+    def delete_multiple_for_user(self, message_ids: List[str], user_id: str) -> bool:
+        for mid in message_ids:
+            self.delete_for_user(mid, user_id)
+        return True
+
     def mark_as_delivered(self, message_ids: List[str], user_id: str) -> bool:
-        try:
-            self.client.rpc("mark_messages_as_delivered", {"p_message_ids": message_ids, "p_user_id": user_id}).execute()
-        except Exception:
-            pass
+        now_iso = datetime.now(timezone.utc).isoformat()
+        for mid in message_ids:
+            try:
+                res = self.client.from_("messages").select("delivered_to").eq("id", mid).maybe_single().execute()
+                delivered_to = (res.data or {}).get("delivered_to") or []
+                if not any(d.get("user_id") == user_id for d in delivered_to if isinstance(d, dict)):
+                    delivered_to.append({"user_id": user_id, "delivered_at": now_iso})
+                    self.client.from_("messages").update({"delivered_to": delivered_to}).eq("id", mid).execute()
+            except Exception:
+                pass
         return True
 
     def mark_as_read(self, message_ids: List[str], user_id: str) -> bool:
-        try:
-            self.client.rpc("mark_messages_as_read", {"p_message_ids": message_ids, "p_user_id": user_id}).execute()
-        except Exception:
-            pass
+        now_iso = datetime.now(timezone.utc).isoformat()
+        for mid in message_ids:
+            try:
+                res = self.client.from_("messages").select("read_by").eq("id", mid).maybe_single().execute()
+                read_by = (res.data or {}).get("read_by") or []
+                if not any(r.get("user_id") == user_id for r in read_by if isinstance(r, dict)):
+                    read_by.append({"user_id": user_id, "read_at": now_iso})
+                    self.client.from_("messages").update({"read_by": read_by}).eq("id", mid).execute()
+            except Exception:
+                pass
         return True
 
     def mark_squad_as_read(self, squad_id: str, user_id: str, last_message_id: Optional[str] = None) -> bool:
+        now_iso = datetime.now(timezone.utc).isoformat()
         try:
-            self.client.rpc("mark_squad_as_read", {
+            self.client.rpc("mark_squad_read_watermark", {
                 "p_squad_id": squad_id,
                 "p_user_id": user_id,
-                "p_last_message_id": last_message_id
+                "p_message_id": last_message_id
             }).execute()
         except Exception:
-            pass
+            # Fallback to direct squad_members update if RPC not loaded
+            try:
+                self.client.from_("squad_members").update({
+                    "is_unread": False
+                }).eq("squad_id", squad_id).eq("user_id", user_id).execute()
+            except Exception:
+                pass
         return True
 
     def clear_chat_for_user(self, squad_id: str, user_id: str) -> bool:
         now_iso = datetime.now(timezone.utc).isoformat()
-        self.client.from_("squad_members").update({"cleared_at": now_iso}).eq("squad_id", squad_id).eq("user_id", user_id).execute()
+        self.client.from_("squad_members").update({
+            "cleared_at": now_iso
+        }).eq("squad_id", squad_id).eq("user_id", user_id).execute()
         return True
 
 messages_repo = MessagesRepository()

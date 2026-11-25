@@ -30,8 +30,50 @@ class ProfilesRepository:
         res = req.execute()
         return res.data or []
 
+    def update(self, user_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+        payload = {}
+        if "full_name" in updates or "name" in updates:
+            payload["full_name"] = updates.get("full_name") or updates.get("name")
+        if "username" in updates and updates["username"]:
+            payload["username"] = updates["username"].strip().lower().lstrip("@")
+        if "role_title" in updates or "role" in updates:
+            payload["role_title"] = updates.get("role_title") or updates.get("role")
+        if "avatar_url" in updates:
+            payload["avatar_url"] = updates["avatar_url"]
+        if "avatar_initials" in updates:
+            payload["avatar_initials"] = updates["avatar_initials"]
+        elif "full_name" in payload and payload["full_name"]:
+            words = payload["full_name"].strip().split(" ")
+            payload["avatar_initials"] = (words[0][0] + (words[1][0] if len(words) > 1 else words[0][:1])).upper()
+        if "bio" in updates:
+            payload["bio"] = updates["bio"]
+        if "preferences" in updates and updates["preferences"] is not None:
+            payload["preferences"] = updates["preferences"]
+        if "is_online" in updates and updates["is_online"] is not None:
+            payload["is_online"] = updates["is_online"]
+        if "email" in updates and updates["email"]:
+            payload["email"] = updates["email"].strip().lower()
+
+        payload["updated_at"] = datetime.now(timezone.utc).isoformat()
+
+        res = self.client.from_("profiles").update(payload).eq("id", user_id).execute()
+        if res.data and len(res.data) > 0:
+            return res.data[0]
+        return self.get_by_id(user_id) or payload
+
     def upsert(self, profile_data: Dict[str, Any]) -> Dict[str, Any]:
+        user_id = profile_data.get("id")
+        if user_id:
+            existing = self.get_by_id(user_id)
+            if existing:
+                return self.update(user_id, profile_data)
+
         email = profile_data.get("email", "").strip().lower()
+        if not email and user_id:
+            existing = self.get_by_id(user_id)
+            if existing:
+                email = existing.get("email", "")
+
         username = profile_data.get("username", email.split("@")[0] if email else "").strip().lower().lstrip("@")
         now_iso = datetime.now(timezone.utc).isoformat()
         
@@ -50,13 +92,12 @@ class ProfilesRepository:
             payload["bio"] = profile_data["bio"]
         if "preferences" in profile_data and profile_data["preferences"] is not None:
             payload["preferences"] = profile_data["preferences"]
-        if "id" in profile_data and profile_data["id"]:
-            payload["id"] = profile_data["id"]
+        if user_id:
+            payload["id"] = user_id
 
         res = self.client.from_("profiles").upsert(payload).execute()
         if res.data and len(res.data) > 0:
             return res.data[0]
-        # Return fallback if upsert didn't return row
         return self.get_by_email(email) or payload
 
     def update_preferences(self, user_id: str, preferences: Dict[str, Any]) -> Dict[str, Any]:
