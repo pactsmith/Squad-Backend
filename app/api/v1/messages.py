@@ -46,13 +46,15 @@ async def toggle_reaction(message_id: str, req: ReactionToggleRequest):
 @router.delete("/messages/{message_id}")
 async def delete_message(
     message_id: str,
-    user_id: str = Query(..., description="User ID requesting delete"),
+    user_id: Optional[str] = Query(None, description="User ID requesting delete"),
     mode: str = Query("me", pattern="^(me|everyone)$")
 ):
     """Delete message for me (soft-delete) or everyone (hard delete)."""
     if mode == "everyone":
         messages_repo.delete_for_everyone(message_id)
     else:
+        if not user_id:
+            raise HTTPException(status_code=400, detail="user_id is required when mode is 'me'")
         messages_repo.delete_for_user(message_id, user_id)
     return {"status": "success"}
 
