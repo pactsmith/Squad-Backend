@@ -11,6 +11,8 @@ import unicodedata
 from dataclasses import asdict, dataclass, field
 from typing import Any, Iterable, Mapping, Sequence
 
+from orchestrator.config import get_thresholds
+
 # Hinglish and English laughter / joke tokens (word-boundary matched)
 _LAUGHTER_WORD_RE = re.compile(
     r"\b(?:lol+|lmao+|rofl+|jk|haha+(?:ha)*|hehe+(?:he)*|hihi+|maza+k|just\s+kidding|kidding|joking)\b",
@@ -25,16 +27,29 @@ _LAUGHTER_EMOJIS = frozenset({"😂", "🤣", "😆", "😹", "😜", "😝", "�
 # Mention pattern avoiding emails like user@example.com
 _MENTION_RE = re.compile(r"(?<![A-Za-z0-9_.])@([A-Za-z0-9_-]+)")
 
-# Blocker patterns (Hinglish + English production/staging/CI failure signals)
-_BLOCKER_STRONG_RE = re.compile(
+# Unambiguous production/staging outage markers (fire even in questions)
+_BLOCKER_UNAMBIGUOUS_RE = re.compile(
     r"(?:"
-    r"\b(?:502|500|503|504|bad\s+gateway|oomkilled|deadlock|outage|timed?\s*out)\b"
+    r"\b(?:502|500|503|504|bad\s+gateway|oomkilled|deadlock|outage)\b"
     r"|\b(?:nahi\s+chal\s+raha|ruk\s+gaya|ruka\s+hua|baith\s+gaya|baith\s+gayi)\b"
-    r"|\b(?:crash(?:es|ed|ing)?|stuck|blocker|regression)\b"
-    r"|\b(?:server|prod(?:uction)?|staging|db|database|redis|api|service|pod|pipeline|build|ci|deploy(?:ment)?)\b[^.!?\n]{0,40}\b(?:down|fail(?:s|ed|ing)?|broken|error|reject(?:ing)?|exhaust(?:ed)?)\b"
-    r"|\b(?:fail(?:s|ed|ing)?|error|down)\b[^.!?\n]{0,30}\b(?:prod(?:uction)?|staging|deploy(?:ment)?|build|ci|main|login|signup|checkout|webhook|auth|db|database)\b"
+    r"|\b(?:crash(?:es|ed|ing)?|blocker)\b"
     r"|\b(?:500|502|503|401|403)\s+(?:de\s+raha|aa\s+raha|error|throw)\b"
     r")",
+    re.IGNORECASE,
+)
+
+# Contextual failure words (timeout, timed out, timing out, stuck, fail, error, down, regression)
+# Require prod/service/error context and are suppressed on ticket/followup questions.
+_BLOCKER_CONTEXTUAL_RE = re.compile(
+    r"(?:"
+    r"\b(?:server|prod(?:uction)?|staging|db|database|redis|api|service|pod|pipeline|build|ci|deploy(?:ment)?|cluster|worker|orders|queries|sync)\b[^.!?\n]{0,45}\b(?:down|fail(?:s|ed|ing)?|broken|error|errors|reject(?:ing)?|exhaust(?:ed)?|stuck|timed?\s*out|timing\s+out|timeout|went\s+red)\b"
+    r"|\b(?:critical|severe)\s+regression\b"
+    r"|\b(?:fail(?:s|ed|ing)?|error|errors|down)\b[^.!?\n]{0,30}\b(?:prod(?:uction)?|staging|deploy(?:ment)?|build|ci|main|login|signup|checkout|webhook|auth|db|database)\b"
+    r")",
+    re.IGNORECASE,
+)
+_FOLLOWUP_QUESTION_CONTEXT_RE = re.compile(
+    r"\b(?:wale\s+ticket|ticket\s+pe|vendor\s+ka\s+reply|reply\s+aaya|kya\s+update|pe\s+baat\s+hui)\b",
     re.IGNORECASE,
 )
 _BLOCKER_NEGATION_RE = re.compile(
@@ -208,6 +223,7 @@ class RuleEvaluation:
 
     mentioned_agents: tuple[str, ...] = ()
     replied_to_agent: str | None = None
+    is_reply_to_human: bool = False
     is_empty: bool = False
     is_emoji_only: bool = False
     is_laughter_or_joke: bool = False
@@ -218,6 +234,7 @@ class RuleEvaluation:
     agent_depth: int = 0
     is_blocker_rule: bool = False
     is_open_question_rule: bool = False
+    followup_target_agent: str | None = None
     rule_intent: str | None = None
     matched_rules: tuple[str, ...] = field(default_factory=tuple)
     recommended_action: str = "pass_to_embeddings"  # "speak" | "silence" | "pass_to_embeddings"
@@ -322,6 +339,24 @@ def detect_reply_to_agent(
     return None
 
 
+def detect_reply_to_human(
+    message: Mapping[str, Any],
+    recent: Sequence[Mapping[str, Any]],
+) -> bool:
+    """Detect if the message explicitly replies via reply_to to a human message."""
+    reply_to = message.get("reply_to")
+    if not isinstance(reply_to, Mapping):
+        return False
+    if reply_to.get("is_agent") is False:
+        return True
+    ref_id = reply_to.get("id")
+    if ref_id:
+        for prior in recent:
+            if prior.get("id") == ref_id and prior.get("is_agent") is False:
+                return True
+    return False
+
+
 def _is_emoji_char(ch: str) -> bool:
     code = ord(ch)
     if ch in {"\u200d", "\ufe0f", "\ufe0e"}:
@@ -378,12 +413,19 @@ def is_very_short(text: str | None) -> bool:
 
 
 def detect_blocker_rule(text: str | None) -> bool:
-    """Detect deterministic blocker/outage signals (502/500, down, crash, stuck, nahi chal raha, deploy fail)."""
+    """Detect blocker/outage signals while requiring error/prod context for words like 'timeout'."""
     if not text:
         return False
     if _BLOCKER_NEGATION_RE.search(text):
         return False
-    return bool(_BLOCKER_STRONG_RE.search(text))
+    if _BLOCKER_UNAMBIGUOUS_RE.search(text):
+        return True
+    if _FOLLOWUP_QUESTION_CONTEXT_RE.search(text):
+        return False
+    # Contextual failure words like timeout/fail/error/stuck do not fire on bare questions
+    if "?" in text:
+        return False
+    return bool(_BLOCKER_CONTEXTUAL_RE.search(text))
 
 
 def detect_open_question_rule(text: str | None) -> bool:
@@ -480,11 +522,69 @@ def detect_human_to_human(
     return False, None
 
 
+def detect_recent_agent_followup(
+    message: Mapping[str, Any],
+    recent: Sequence[Mapping[str, Any]],
+    agents: Sequence[Mapping[str, Any]],
+    *,
+    recent_window: int | None = None,
+    max_words: int | None = None,
+) -> str | None:
+    """Treat a short human message right after an agent turn as a conversational followup.
+
+    Returns the target agent_id if an enabled agent spoke within the last N messages,
+    the new message is from a human, is short (<= max_words, not pure ack/emoji/laughter),
+    and does NOT reply to or address another human.
+    """
+    if message.get("is_agent") is True:
+        return None
+    text = (message.get("text") or "").strip()
+    if not text or is_emoji_only(text) or is_laughter_or_joke(text):
+        return None
+    if detect_reply_to_human(message, recent):
+        return None
+
+    cfg = get_thresholds()
+    n_window = cfg.followup_recent_window if recent_window is None else recent_window
+    word_limit = cfg.followup_max_words if max_words is None else max_words
+    if n_window <= 0 or not recent:
+        return None
+
+    words = text.split()
+    if len(words) > word_limit:
+        return None
+
+    # Bare 1-2 word acknowledgements ('ok', 'thanks', 'theek hai') remain silent
+    cleaned = re.sub(r"[^\w\s?]", "", text, flags=re.UNICODE).strip().lower()
+    if cleaned in _SHORT_ACK_TOKENS and "?" not in text:
+        return None
+
+    h2h, _ = detect_human_to_human(text, recent, agents)
+    if h2h:
+        return None
+
+    alias_map = build_agent_alias_map(agents)
+    enabled_ids = {str(a.get("id")) for a in agents if a.get("enabled", True)}
+
+    for prior in reversed(recent[-n_window:]):
+        if prior.get("is_agent") is True:
+            cand = str(prior.get("agent_id") or prior.get("sender_id") or "")
+            if cand in enabled_ids:
+                return cand
+            mapped = alias_map.get(_normalize_token(cand))
+            if mapped:
+                return mapped
+    return None
+
+
 def evaluate_rules(
     message: Mapping[str, Any],
     recent: Sequence[Mapping[str, Any]] = (),
     agents: Sequence[Mapping[str, Any]] = (),
     extra_human_names: Iterable[str] = (),
+    *,
+    recent_window: int | None = None,
+    followup_max_words: int | None = None,
 ) -> RuleEvaluation:
     """Run all deterministic rules and return a structured RuleEvaluation."""
     text = message.get("text")
@@ -493,6 +593,7 @@ def evaluate_rules(
 
     mentioned = detect_agent_mentions(message, agents)
     replied_agent = detect_reply_to_agent(message, recent, agents)
+    reply_human = detect_reply_to_human(message, recent)
     empty = not (text and text.strip())
     emoji_only = is_emoji_only(text)
     laughter = is_laughter_or_joke(text)
@@ -505,6 +606,13 @@ def evaluate_rules(
     )
     blocker_hit = detect_blocker_rule(text)
     oq_hit = detect_open_question_rule(text)
+    followup_agent = detect_recent_agent_followup(
+        message,
+        recent,
+        agents,
+        recent_window=recent_window,
+        max_words=followup_max_words,
+    )
 
     matched: list[str] = []
     if is_agent_sender:
@@ -515,6 +623,8 @@ def evaluate_rules(
         matched.append("agent_mention")
     if replied_agent:
         matched.append("reply_to_agent")
+    if reply_human:
+        matched.append("reply_to_human")
     if emoji_only:
         matched.append("emoji_only")
     if laughter:
@@ -527,35 +637,38 @@ def evaluate_rules(
         matched.append("blocker_pattern")
     if oq_hit:
         matched.append("open_question_pattern")
+    if followup_agent and not mentioned and not replied_agent:
+        matched.append("recent_agent_followup")
 
     rule_intent: str | None = None
-    # Precedence:
-    # 1. Agent sender / empty -> silence (loop & null safety)
     if empty or is_agent_sender:
         action = "silence"
-    # 2. Explicit @mention or reply to agent -> speak
     elif mentioned or replied_agent:
         action = "speak"
         if blocker_hit:
             rule_intent = "blocker"
         elif oq_hit:
             rule_intent = "open_question"
-    # 3. Laughter/jokes/emoji-only/very-short/human-to-human -> silence (wins over accidental 'fail' inside a joke)
-    elif emoji_only or laughter or h2h or short:
+        elif replied_agent:
+            rule_intent = "followup"
+    elif emoji_only or laughter or reply_human or h2h or short:
         action = "silence"
-    # 4. Blocker or open_question rule hits -> speak directly with deterministic rule_intent
     elif blocker_hit:
         action = "speak"
         rule_intent = "blocker"
     elif oq_hit:
         action = "speak"
         rule_intent = "open_question"
+    elif followup_agent:
+        action = "speak"
+        rule_intent = "followup"
     else:
         action = "pass_to_embeddings"
 
     return RuleEvaluation(
         mentioned_agents=mentioned,
         replied_to_agent=replied_agent,
+        is_reply_to_human=reply_human,
         is_empty=empty,
         is_emoji_only=emoji_only,
         is_laughter_or_joke=laughter,
@@ -566,6 +679,7 @@ def evaluate_rules(
         agent_depth=agent_depth,
         is_blocker_rule=blocker_hit,
         is_open_question_rule=oq_hit,
+        followup_target_agent=followup_agent,
         rule_intent=rule_intent,
         matched_rules=tuple(matched),
         recommended_action=action,

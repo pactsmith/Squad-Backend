@@ -356,13 +356,23 @@ class PolicyEngine:
 
                 domain_norm = max(0.0, min(1.0, (domain_raw - (domain_floor - 0.12)) / 0.20))
                 trigger_boost = min(0.35, 0.22 * len(trigger_hits))
-                relevance = min(1.0, max(domain_norm, 0.35 if trigger_hits else 0.0) + (0.20 if trigger_hits else 0.0))
-                interruption_cost = 0.20 if urgency in ("high", "critical") else 0.45
+                is_followup_target = rule_eval.followup_target_agent == aid
+                relevance = min(
+                    1.0,
+                    max(
+                        domain_norm,
+                        0.78 if is_followup_target else (0.35 if trigger_hits else 0.0),
+                    )
+                    + (0.20 if trigger_hits else 0.0),
+                )
+                interruption_cost = 0.20 if urgency in ("high", "critical") else (0.25 if is_followup_target else 0.45)
 
                 if rule_eval.rule_intent == "blocker":
                     confidence = min(0.95, 0.62 + 0.26 * relevance + 0.10 * trigger_boost)
                 elif rule_eval.rule_intent == "open_question":
                     confidence = min(0.92, 0.56 + 0.28 * relevance + 0.10 * trigger_boost)
+                elif rule_eval.rule_intent == "followup" and is_followup_target:
+                    confidence = min(0.90, 0.72 + 0.16 * relevance + 0.10 * trigger_boost)
                 else:
                     intent_conf = min(1.0, max(0.0, intent_res.score))
                     confidence = min(

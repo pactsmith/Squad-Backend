@@ -249,3 +249,41 @@ def test_bounded_dedupe_and_cooldown_do_not_grow_unbounded() -> None:
     for i in range(10):
         tracker.record_spoke("sq", f"agent-{i}", now=float(i))
     assert len(tracker._history) == 4
+
+
+def test_policy_routes_state_followup_to_recent_agent_and_silences_human_reply() -> None:
+    eng = _engine()
+    recent = [
+        {
+            "id": "m0",
+            "sender_id": "qa-agent",
+            "agent_id": "qa-agent",
+            "sender_name": "QA Agent",
+            "text": "Staging regression logs share karo.",
+            "is_agent": True,
+            "created_at": "2026-11-25T23:59:00Z",
+        },
+        {
+            "id": "m1",
+            "sender_id": "u2",
+            "sender_name": "Priya",
+            "text": "main abhi dekhti hu",
+            "is_agent": False,
+            "created_at": "2026-11-25T23:59:30Z",
+        },
+    ]
+    out_fu = eng.decide(
+        _payload("kaunse module ke logs chahiye?", msg_id="m-fu-state", recent=recent),
+        now=10.0,
+    )
+    assert out_fu["silenced"] is False
+    qa_dec = next(d for d in out_fu["decisions"] if d["agent"] == "qa-agent")
+    assert qa_dec["mode"] == "suggest"
+    assert qa_dec["intent"] == "followup"
+
+    # Human replying to Priya (m1) right after QA Agent spoke stays silent
+    p_human_reply = _payload("haan tum bhej do", msg_id="m-h-reply", recent=recent)
+    p_human_reply["message"]["reply_to"] = {"id": "m1"}
+    out_h = eng.decide(p_human_reply, now=20.0)
+    assert out_h["silenced"] is True
+    assert out_h["decisions"][0]["rule_hit"] == "reply_to_human"

@@ -152,6 +152,55 @@ def test_evaluate_rules_cascade_precedence() -> None:
     assert r_h2h_q.recommended_action == "silence"
     assert "human_to_human" in r_h2h_q.matched_rules
 
-    # 7. Substantive status/followup message without blocker/oq triggers -> pass_to_embeddings
+    # 7. Regression: cal-fu-03 ticket timeout question must NOT fire blocker_pattern
+    r_fu_timeout = evaluate_rules(
+        _msg("us billing webhook timeout wale ticket pe vendor ka reply aaya abhi?"),
+        [],
+        SAMPLE_AGENTS,
+    )
+    assert r_fu_timeout.is_blocker_rule is False
+    assert r_fu_timeout.recommended_action == "pass_to_embeddings"
+
+    # 8. Active timeout with prod/service error context (non-question) fires blocker_pattern
+    r_prod_timeout = evaluate_rules(
+        _msg("prod API gateway timeout aa raha hai orders stuck hain"),
+        [],
+        SAMPLE_AGENTS,
+    )
+    assert r_prod_timeout.is_blocker_rule is True
+    assert r_prod_timeout.recommended_action == "speak"
+
+    # 9. Substantive status/followup message without blocker/oq triggers -> pass_to_embeddings
     r_real = evaluate_rules(_msg("Kal jo schema changes review ke liye bheje the unpar update chahiye"), [], SAMPLE_AGENTS)
     assert r_real.recommended_action == "pass_to_embeddings"
+
+
+def test_recent_agent_followup_state_rule_and_human_reply_override() -> None:
+    recent_with_agent = [
+        _msg("Auth middleware ke error logs check kar lo", msg_id="m0", sender_id="tech-lead", sender_name="Tech Lead", is_agent=True),
+        _msg("check kar raha hu", msg_id="m1", sender_id="u2", sender_name="Priya", is_agent=False),
+    ]
+    # Short human message right after agent within window -> treated as followup to tech-lead
+    r_fu = evaluate_rules(_msg("aur Redis timeout bhi check karein?"), recent_with_agent, SAMPLE_AGENTS)
+    assert r_fu.followup_target_agent == "tech-lead"
+    assert r_fu.rule_intent == "followup"
+    assert r_fu.recommended_action == "speak"
+
+    # Human replying directly to another human via reply_to right after an agent message -> SILENCE
+    r_human_reply = evaluate_rules(
+        _msg("haan tumne sahi kaha", reply_to={"id": "m1"}),
+        recent_with_agent,
+        SAMPLE_AGENTS,
+    )
+    assert r_human_reply.is_reply_to_human is True
+    assert r_human_reply.followup_target_agent is None
+    assert r_human_reply.recommended_action == "silence"
+
+    # Human addressing another human by name right after an agent message -> SILENCE
+    r_human_named = evaluate_rules(
+        _msg("Priya tumne merge kar diya?"),
+        recent_with_agent,
+        SAMPLE_AGENTS,
+    )
+    assert r_human_named.is_human_to_human is True
+    assert r_human_named.recommended_action == "silence"

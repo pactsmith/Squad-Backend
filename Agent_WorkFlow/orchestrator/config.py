@@ -38,6 +38,8 @@ class OrchestratorThresholds:
     fake_domain_min_score: float = 0.22  # GUESS: FakeEmbedder domain threshold
 
     # Turn-taking / silence policy guesses (used further in Step 4)
+    followup_recent_window: int = 3                # GUESS: look back N recent messages for agent continuity
+    followup_max_words: int = 12                   # GUESS: max words for a short human followup right after agent
     default_wait_before_speaking_sec: float = 6.0  # GUESS: 5-10s human grace window
     max_agent_depth: int = 1
     default_cooldown_sec: float = 30.0             # GUESS: per-agent cooldown
@@ -57,6 +59,8 @@ def get_thresholds() -> OrchestratorThresholds:
         fake_intent_min_gap=float(os.getenv("FAKE_INTENT_MIN_GAP", "0.03")),
         domain_min_score=float(os.getenv("DOMAIN_MIN_SCORE", "0.86")),
         fake_domain_min_score=float(os.getenv("FAKE_DOMAIN_MIN_SCORE", "0.22")),
+        followup_recent_window=int(os.getenv("FOLLOWUP_RECENT_WINDOW", "3")),
+        followup_max_words=int(os.getenv("FOLLOWUP_MAX_WORDS", "12")),
         default_wait_before_speaking_sec=float(os.getenv("WAIT_BEFORE_SPEAKING_SEC", "6.0")),
         max_agent_depth=min(1, max(0, int(os.getenv("MAX_AGENT_DEPTH", "1")))),
     )
