@@ -1,0 +1,45 @@
+# SquadChat Agent Service
+
+Turn-taking orchestrator and specialized agents for **SquadChat** that participate alongside humans in squad chats, defaulting to **silence** when uncertain.
+
+## Setup (Local Virtual Environment)
+
+Run all commands inside `Agent_WorkFlow/` using a dedicated Python virtual environment (never install packages globally):
+
+```powershell
+# Windows PowerShell
+cd D:\SquadChat\Squad-Backend\Agent_WorkFlow
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+```bash
+# macOS / Linux
+cd Squad-Backend/Agent_WorkFlow
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+Copy `.env.example` to `.env` if running locally with overrides (`DRY_RUN=true` and `LLM_PROVIDER=fake` are the safe defaults).
+
+## Running Tests
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -v
+```
+
+## Directory Layout
+
+- `contracts/` — JSON Schemas (`decision_input.json`, `decision_output.json`) and validator
+- `orchestrator/` — deterministic rules, embedding intent matching, SetFit stub, policy, cooldowns
+- `agents/` — agent runtime base class, specialist agents, profiles, prompts, domain examples
+- `tools/` — read-only tool registry & stubs (GitHub, MCP)
+- `llm/` — single adapter supporting `fake` (default), `ollama`, and OpenAI-compatible HTTP
+- `io/` — scenario replay source, Supabase listener, and `DRY_RUN`-safe writer
+- `logging/` — local JSONL shadow decision logger (`shadow_log.py`)
+- `scripts/` — model download & ONNX int8 quantization export scripts
+- `proposed_migrations/` — SQL DDL proposals for review (never auto-executed)
+- `tests/` — unit tests and Hinglish/English scenario suites
+- `docs/` — architecture, tuning guide, and explicit assumptions
