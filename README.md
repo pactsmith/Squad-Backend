@@ -1,168 +1,110 @@
-# Squad-Backend · Synapse AI Orchestration Services
+# Squad-Backend · 3-Tier Enterprise API & Database Tier
 
-> **Server-Side Architecture, PostgreSQL Schema, Real-Time Gateway & Cloud Infrastructure**  
-> Companion repository to [`Squad`](../Squad) (Frontend React 18 + Vite SPA).
+> **Application & Database Tier** of the 3-Tier Enterprise Agentic Architecture.  
+> FastAPI REST API services, LangGraph multi-agent orchestration, Universal Model Context Protocol (MCP) gateway, and Supabase PostgreSQL 17.
 
 ---
 
 ## 📌 Architectural Overview
 
-Squad-Backend provides the database schema, real-time WebSocket communication layer, security policies, and asset storage for the **SquadChat (Synapse)** collaboration workspace.
-
-All backend services are deployed and managed on **Supabase (PostgreSQL 17)** with strict Row-Level Security (RLS) policies enforcing multi-tenant isolation, Role-Based Access Control (RBAC), and cross-device synchronization.
+Squad-Backend provides the secure API boundary, credential management, autonomous agent runtime, and database storage for the **Squad** collaboration workspace.
 
 ```text
 Squad-Backend/
-├── migrations/                                      # Versioned PostgreSQL DDL & RLS migrations
-│   ├── 001_init_auth_and_rbac.sql                   # Profiles, Squads, and Squad Memberships
-│   ├── 002_create_messages_table.sql                # Messages table with sender types & attachments
-│   ├── 003_add_username_to_profiles.sql             # Unique @username column & index on profiles
-│   ├── 004_enable_realtime_for_messages.sql         # Supabase Realtime publication on messages
-│   ├── 005_add_cleared_at_to_squad_members.sql      # Per-member cleared_at timestamp for chat clear
-│   ├── 006_add_connected_tools_to_squads.sql       # JSONB connected_tools column on squads
-│   ├── 007_enable_cross_device_realtime_and_preferences.sql # Cross-device sync & profile preferences
-│   ├── 008_add_avatar_url_bio_and_storage_bucket.sql# Avatars storage bucket & RLS policies
-│   ├── 009_add_whatsapp_features_and_rpc_functions.sql # WhatsApp metadata & RPC read/deliver/delete functions
-│   └── 010_add_last_seen_to_profiles.sql            # Online presence & last_seen_at tracking
+├── app/
+│   ├── main.py                                      # FastAPI application entrypoint & middleware
+│   ├── config.py                                    # Pydantic environment settings
+│   ├── api/v1/                                      # API v1 REST endpoints
+│   │   ├── auth.py                                  # User profiles & username search
+│   │   ├── squads.py                                # Squads, rosters, and memberships
+│   │   ├── messages.py                              # Realtime messages, delivery & read receipts
+│   │   ├── integrations.py                          # MCP Marketplace & Connection manager
+│   │   ├── agents.py                                # Autonomous AI agent deliberation & SSE
+│   │   └── storage.py                               # Avatar and asset upload proxy
+│   ├── db/
+│   │   ├── session.py                               # Supabase PostgreSQL client singleton
+│   │   └── repositories/                            # Repository layer
+│   │       ├── auth_repo.py                         # Profile queries
+│   │       ├── squad_repo.py                        # Squad queries
+│   │       ├── message_repo.py                      # Message stream & delivery updates
+│   │       └── mcp_repo.py                          # Encrypted MCP connections & tool cache
+│   ├── schemas/                                     # Pydantic request/response models
+│   └── services/
+│       └── mcp/                                     # Model Context Protocol engine
+│           ├── client.py                            # Universal MCP client & live API executor
+│           └── security.py                          # AES-GCM / Fernet encryption at rest
+├── migrations/                                      # Versioned PostgreSQL DDL & RLS migrations (001-011)
+├── tests/                                           # Pytest suite (15 unit & integration tests)
+├── requirements.txt                                 # Python dependencies
+├── .env.example                                     # Environment variable template
 └── README.md
 ```
 
 ---
 
-## 🗄️ Database & Cloud Infrastructure (Supabase)
+## ⚡ REST API Endpoints (`/api/v1`)
 
-* **Supabase Project Name:** `squad`
-* **Project Reference ID:** `outbmonhyuxstqgcgnix`
-* **Database Engine:** PostgreSQL 17.11 (Managed Supabase)
-* **Region:** Europe (eu-west-1)
-* **Row-Level Security (RLS):** Enabled across all application tables (`profiles`, `squads`, `squad_members`, `messages`, `storage.objects`).
-* **Realtime Replication:** `REPLICA IDENTITY FULL` enabled on `messages`, `profiles`, `squads`, and `squad_members` published to `supabase_realtime`.
-* **Object Storage:** Public bucket `avatars` with RLS access policies for user profile pictures and custom squad avatars.
+### 1. Health & Diagnostics
+* `GET /health` and `GET /api/v1/health`: System status, agent engine, and database connection.
+
+### 2. Universal MCP & Tool Gateway
+* `GET /api/v1/integrations/marketplace?user_id={id}`: Full tool catalog with real-time user connection status.
+* `GET /api/v1/integrations/connections?user_id={id}`: List connected tools for user (secrets sanitized).
+* `POST /api/v1/integrations/connect`: Connect an external tool (GitHub, Slack, etc.) or custom MCP server with token validation.
+* `POST /api/v1/integrations/{id}/disconnect`: Disconnect and revoke an integration.
+* `POST /api/v1/integrations/{id}/sync-tools`: Refresh tool discovery via `tools/list`.
+* `GET /api/v1/integrations/logs?user_id={id}`: Audit execution history.
+* `POST /api/v1/mcp/execute`: Autonomous or user tool execution (`tools/call`).
+* `POST /api/v1/mcp/confirm-action`: Human-in-the-loop approval confirmation.
+* `POST /api/v1/mcp/ping`: Remote MCP server reachability and latency ping.
+
+### 3. Messages & Delivery Tracking
+* `GET /api/v1/messages?squad_id={id}`: Fetch message history for a squad.
+* `POST /api/v1/messages`: Post a message.
+* `PATCH /api/v1/messages/{id}`: Update, pin, or star a message.
+* `DELETE /api/v1/messages/{id}`: Delete message ("for me" or "for everyone").
+* `POST /api/v1/messages/delivered`: Mark messages as delivered (double gray ticks ✓✓).
+* `POST /api/v1/messages/read`: Mark messages as read (double blue ticks ✓✓).
+
+### 4. Squads & Profiles
+* `GET /api/v1/squads?user_id={id}`: Fetch squads and direct chats for a user.
+* `POST /api/v1/squads`: Create a new squad or 1-on-1 direct conversation.
+* `GET /api/v1/auth/profile/{identifier}`: Fetch user profile by ID, username, or email.
+* `GET /api/v1/auth/profiles/search?q={query}`: Search teammates.
+
+### 5. Multi-Agent Deliberation
+* `POST /api/v1/squads/{id}/agents/deliberate`: Run multi-agent routing with MCP tools.
+* `GET /api/v1/squads/{id}/agents/stream`: Server-Sent Events (SSE) token stream.
 
 ---
 
-## 📜 Migrations Ledger
+## 🔒 Security & Credential Isolation
 
-| Migration File | Description | Impacted Entities |
-| :--- | :--- | :--- |
-| `001_init_auth_and_rbac.sql` | Base profiles, squads, squad memberships, and initial RLS policies. | `public.profiles`, `public.squads`, `public.squad_members` |
-| `002_create_messages_table.sql` | Core messages table supporting human & AI agent senders, attachments, reactions, and RLS. | `public.messages` |
-| `003_add_username_to_profiles.sql` | Unique `@username` identifier with B-tree index for profile lookup and mentions. | `public.profiles(username)` |
-| `004_enable_realtime_for_messages.sql` | Adds `public.messages` to the `supabase_realtime` publication with `REPLICA IDENTITY FULL`. | `supabase_realtime` |
-| `005_add_cleared_at_to_squad_members.sql` | Adds `cleared_at TIMESTAMPTZ` per member to allow per-user chat clearing without affecting peers. | `public.squad_members(cleared_at)` |
-| `006_add_connected_tools_to_squads.sql` | Adds `connected_tools JSONB` to persist squad-level Model Context Protocol (MCP) gateways. | `public.squads(connected_tools)` |
-| `007_enable_cross_device_realtime_and_preferences.sql` | Adds `preferences JSONB` to profiles and adds `squad_members`, `squads`, and `profiles` to Realtime. | `public.profiles(preferences)`, `supabase_realtime` |
-| `008_add_avatar_url_bio_and_storage_bucket.sql` | Adds `avatar_url` & `bio` columns, creates the `avatars` storage bucket, and configures storage policies. | `public.profiles`, `storage.buckets`, `storage.objects` |
-| `009_add_whatsapp_features_and_rpc_functions.sql` | Adds WhatsApp message columns (`reply_to`, `is_pinned`, `is_starred`, `forwarded`, `deleted_for`, `read_by`, `delivered_to`) and 4 RPC functions (`delete_message_for_user`, `delete_multiple_messages_for_user`, `mark_messages_as_delivered`, `mark_messages_as_read`). | `public.messages`, public functions |
-| `010_add_last_seen_to_profiles.sql` | Adds `last_seen_at TIMESTAMPTZ` and presence indexes to `profiles` for real-time online/offline and last-seen status tracking. | `public.profiles(last_seen_at, is_online)` |
+* **AES-GCM / Fernet Encryption**: All user API keys, Personal Access Tokens (PATs), and OAuth secrets are encrypted before persisting to the database.
+* **Zero Secrets in Frontend**: `sanitize_connection` strips all credential fields from API responses.
+* **Live Provider Token Validation**: GitHub tokens are verified with `https://api.github.com/user` upon connection. Invalid or expired tokens are rejected with descriptive HTTP 400 errors.
 
 ---
 
-## 🗃️ Core Schema Reference
+## 🚀 Running the Backend
 
-### 1. `public.profiles`
-Stores user profile information linked to Supabase Auth (`auth.users.id`).
-```sql
-CREATE TABLE public.profiles (
-    id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-    email TEXT UNIQUE NOT NULL,
-    username TEXT UNIQUE,
-    full_name TEXT,
-    avatar_url TEXT,
-    bio TEXT,
-    role TEXT DEFAULT 'engineer',
-    is_online BOOLEAN DEFAULT false,
-    last_seen_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()),
-    preferences JSONB DEFAULT '{}'::jsonb,
-    created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL,
-    updated_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
-);
-```
+```bash
+# Activate virtual environment
+cd Squad-Backend
+.\.venv\Scripts\activate
 
-### 2. `public.squads`
-Stores persistent group squads and 1-on-1 direct conversations.
-```sql
-CREATE TABLE public.squads (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    name TEXT NOT NULL,
-    description TEXT,
-    avatar_emoji TEXT DEFAULT '🚀',
-    owner_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
-    type TEXT DEFAULT 'group' CHECK (type IN ('group', 'direct')),
-    connected_tools JSONB DEFAULT '[]'::jsonb,
-    created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL,
-    updated_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
-);
-```
+# Install dependencies
+pip install -r requirements.txt
 
-### 3. `public.squad_members`
-Junction table tracking membership, governance roles, and per-user clear timestamps.
-```sql
-CREATE TABLE public.squad_members (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    squad_id UUID NOT NULL REFERENCES public.squads(id) ON DELETE CASCADE,
-    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-    role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'admin', 'member')),
-    cleared_at TIMESTAMPTZ DEFAULT NULL,
-    joined_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL,
-    UNIQUE(squad_id, user_id)
-);
-```
-
-### 4. `public.messages`
-Unified message stream supporting human users and AI agents.
-```sql
-CREATE TABLE public.messages (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    squad_id UUID NOT NULL REFERENCES public.squads(id) ON DELETE CASCADE,
-    sender_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
-    sender_name TEXT NOT NULL,
-    sender_type TEXT NOT NULL DEFAULT 'human' CHECK (sender_type IN ('human', 'agent', 'system')),
-    content TEXT NOT NULL,
-    attachments JSONB DEFAULT '[]'::jsonb,
-    reactions JSONB DEFAULT '{}'::jsonb,
-    created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL,
-    updated_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
-);
+# Run server with hot reload
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 ---
 
-## 🛡️ Role-Based Access Control (RBAC) & Policies
+## 🧪 Running Backend Pytest Suite
 
-The backend enforces strict database-level security through PostgreSQL Row-Level Security:
-* 👑 **Owner**:
-  - Update squad metadata, name, description, avatar emoji, and connected MCP tools.
-  - Transfer ownership or permanently dissolve/delete squads.
-  - Delete messages across the entire squad ("Delete for everyone").
-* 🛡️ **Admin**:
-  - Invite new members and manage AI agent pool configurations.
-  - Modify squad governance policies and broadcast mode toggles.
-  - Approve or decline agent action proposals (HITL sign-offs).
-* 👤 **Member**:
-  - Read messages and view squad members.
-  - Post messages, send attachments, and submit single emoji reactions.
-  - Clear individual message history ("Clear Chat" using `cleared_at`).
-  - Perform "Delete for me" without impacting peers.
-
----
-
-## ⚡ Supabase Realtime & Cross-Device Sync
-
-Supabase Realtime WebSocket engine broadcasts events across all active client instances:
-1. **Message Stream**: Realtime `INSERT`, `UPDATE`, and `DELETE` on `public.messages` ensuring instant message arrival and status ticks.
-2. **Squad & Member Changes**: Realtime `INSERT`/`UPDATE`/`DELETE` on `public.squads` and `public.squad_members` ensures roster updates and tool configurations propagate instantly.
-3. **Preferences & Profile**: Realtime profile updates synchronize user preferences (e.g. pinned chats, muted chats, theme settings) across linked devices seamlessly.
-4. **Presence**: Ephemeral online/offline state and typing indicators transmitted via Supabase Realtime Presence channels.
-
----
-
-## 📦 Object Storage (`avatars`)
-
-User profile pictures and squad avatars are stored in the Supabase Storage bucket `avatars`:
-* **Public URL format:** `https://outbmonhyuxstqgcgnix.supabase.co/storage/v1/object/public/avatars/<filename>`
-* **Storage RLS Policies:**
-  - `Public Avatar Read Policy`: Anyone can view uploaded avatars.
-  - `Public Avatar Upload Policy`: Authenticated users can upload avatar files.
-  - `Public Avatar Update Policy`: Authenticated users can update their avatar files.
-  - `Public Avatar Delete Policy`: Authenticated users can delete their avatar files.
+```bash
+# Run all 15 tests with verbose output
+python -m pytest tests -v
+```
