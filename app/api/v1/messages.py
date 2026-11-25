@@ -67,15 +67,19 @@ async def delete_multiple_messages(user_id: str = Query(...), message_ids: List[
 @router.post("/messages/delivered")
 async def mark_messages_delivered(req: MarkReadRequest):
     """Mark messages as delivered to the user's client."""
-    if req.message_ids:
-        messages_repo.mark_as_delivered(req.message_ids, req.user_id)
+    if req.message_ids and len(req.message_ids) > 0 and req.message_ids != [req.squad_id]:
+        messages_repo.mark_as_delivered(req.message_ids, req.user_id, req.user_name)
+    elif req.squad_id:
+        messages_repo.mark_all_in_squad_as_delivered(req.squad_id, req.user_id, req.user_name)
     return {"status": "success"}
 
 @router.post("/messages/read")
 async def mark_messages_read(req: MarkReadRequest):
     """Mark messages as read by the user."""
-    if req.message_ids:
-        messages_repo.mark_as_read(req.message_ids, req.user_id)
+    if req.message_ids and len(req.message_ids) > 0 and req.message_ids != [req.squad_id]:
+        messages_repo.mark_as_read(req.message_ids, req.user_id, req.user_name)
+    elif req.squad_id:
+        messages_repo.mark_all_in_squad_as_read(req.squad_id, req.user_id, req.user_name)
     return {"status": "success"}
 
 @router.post("/squads/{squad_id}/read")

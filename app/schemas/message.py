@@ -43,9 +43,11 @@ class ReactionToggleRequest(BaseModel):
     emoji: str
 
 class MarkReadRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
     user_id: str
     message_ids: Optional[List[str]] = None
     squad_id: Optional[str] = None
+    user_name: Optional[str] = None
 
 class DeleteMessageRequest(BaseModel):
     user_id: str

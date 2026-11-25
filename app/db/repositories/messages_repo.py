@@ -132,30 +132,77 @@ class MessagesRepository:
             self.delete_for_user(mid, user_id)
         return True
 
-    def mark_as_delivered(self, message_ids: List[str], user_id: str) -> bool:
+    def mark_as_delivered(self, message_ids: List[str], user_id: str, user_name: Optional[str] = None) -> bool:
         now_iso = datetime.now(timezone.utc).isoformat()
+        u_name = user_name or "Recipient"
         for mid in message_ids:
             try:
                 res = self.client.from_("messages").select("delivered_to").eq("id", mid).maybe_single().execute()
                 delivered_to = (res.data or {}).get("delivered_to") or []
                 if not any(d.get("user_id") == user_id for d in delivered_to if isinstance(d, dict)):
-                    delivered_to.append({"user_id": user_id, "delivered_at": now_iso})
+                    delivered_to.append({"user_id": user_id, "user_name": u_name, "delivered_at": now_iso})
                     self.client.from_("messages").update({"delivered_to": delivered_to}).eq("id", mid).execute()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.warning(f"Error marking message {mid} delivered: {e}")
         return True
 
-    def mark_as_read(self, message_ids: List[str], user_id: str) -> bool:
+    def mark_as_read(self, message_ids: List[str], user_id: str, user_name: Optional[str] = None) -> bool:
         now_iso = datetime.now(timezone.utc).isoformat()
+        u_name = user_name or "Recipient"
         for mid in message_ids:
             try:
-                res = self.client.from_("messages").select("read_by").eq("id", mid).maybe_single().execute()
-                read_by = (res.data or {}).get("read_by") or []
+                res = self.client.from_("messages").select("read_by, delivered_to").eq("id", mid).maybe_single().execute()
+                data = res.data or {}
+                read_by = data.get("read_by") or []
+                delivered_to = data.get("delivered_to") or []
+                updates = {}
                 if not any(r.get("user_id") == user_id for r in read_by if isinstance(r, dict)):
-                    read_by.append({"user_id": user_id, "read_at": now_iso})
-                    self.client.from_("messages").update({"read_by": read_by}).eq("id", mid).execute()
-            except Exception:
-                pass
+                    read_by.append({"user_id": user_id, "user_name": u_name, "read_at": now_iso})
+                    updates["read_by"] = read_by
+                if not any(d.get("user_id") == user_id for d in delivered_to if isinstance(d, dict)):
+                    delivered_to.append({"user_id": user_id, "user_name": u_name, "delivered_at": now_iso})
+                    updates["delivered_to"] = delivered_to
+                if updates:
+                    self.client.from_("messages").update(updates).eq("id", mid).execute()
+            except Exception as e:
+                logger.warning(f"Error marking message {mid} read: {e}")
+        return True
+
+    def mark_all_in_squad_as_delivered(self, squad_id: str, user_id: str, user_name: Optional[str] = None) -> bool:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        u_name = user_name or "Recipient"
+        try:
+            res = self.client.from_("messages").select("id, delivered_to").eq("squad_id", squad_id).neq("sender_id", user_id).execute()
+            for m in (res.data or []):
+                mid = m.get("id")
+                delivered_to = m.get("delivered_to") or []
+                if not any(d.get("user_id") == user_id for d in delivered_to if isinstance(d, dict)):
+                    delivered_to.append({"user_id": user_id, "user_name": u_name, "delivered_at": now_iso})
+                    self.client.from_("messages").update({"delivered_to": delivered_to}).eq("id", mid).execute()
+        except Exception as e:
+            logger.warning(f"Error marking squad {squad_id} messages delivered: {e}")
+        return True
+
+    def mark_all_in_squad_as_read(self, squad_id: str, user_id: str, user_name: Optional[str] = None) -> bool:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        u_name = user_name or "Recipient"
+        try:
+            res = self.client.from_("messages").select("id, read_by, delivered_to").eq("squad_id", squad_id).neq("sender_id", user_id).execute()
+            for m in (res.data or []):
+                mid = m.get("id")
+                read_by = m.get("read_by") or []
+                delivered_to = m.get("delivered_to") or []
+                updates = {}
+                if not any(r.get("user_id") == user_id for r in read_by if isinstance(r, dict)):
+                    read_by.append({"user_id": user_id, "user_name": u_name, "read_at": now_iso})
+                    updates["read_by"] = read_by
+                if not any(d.get("user_id") == user_id for d in delivered_to if isinstance(d, dict)):
+                    delivered_to.append({"user_id": user_id, "user_name": u_name, "delivered_at": now_iso})
+                    updates["delivered_to"] = delivered_to
+                if updates:
+                    self.client.from_("messages").update(updates).eq("id", mid).execute()
+        except Exception as e:
+            logger.warning(f"Error marking squad {squad_id} messages read: {e}")
         return True
 
     def mark_squad_as_read(self, squad_id: str, user_id: str, last_message_id: Optional[str] = None) -> bool:
