@@ -1,11 +1,8 @@
 """Threshold calibration runner for SquadChat Agent Service.
 
-Evaluates tests/scenarios/calibration.json against the intent embedding matcher
-without modifying any configured thresholds, and prints:
-- Per-intent accuracy (raw and post-threshold)
-- Confusion matrix
-- Silenced count, false-speak count, and correct-but-silenced count
-- Score and gap distributions for correct vs. incorrect predictions and none/noise cases
+Evaluates tests/scenarios/calibration.json with:
+1. Collapsed 'no_action' intent (joke + sarcasm + casual merged at match time)
+2. Rules + embeddings cascade coverage (how many cases rules.py catches before embeddings)
 """
 
 from __future__ import annotations
@@ -24,9 +21,15 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 from orchestrator.config import get_thresholds
-from orchestrator.embeddings import get_embedder, match_intent
+from orchestrator.embeddings import INTENT_COLLAPSE_MAP, get_embedder, match_intent
+from orchestrator.rules import evaluate_rules
 
 DEFAULT_CALIBRATION_PATH = BASE_DIR / "tests" / "scenarios" / "calibration.json"
+DEFAULT_AGENTS = [
+    {"id": "tech-lead", "name": "Tech Lead", "enabled": True},
+    {"id": "qa-agent", "name": "QA Agent", "enabled": True},
+    {"id": "product-mgr", "name": "Product Manager", "enabled": True},
+]
 
 
 def _percentiles(values: list[float]) -> dict[str, float]:
@@ -45,6 +48,10 @@ def _percentiles(values: list[float]) -> dict[str, float]:
     }
 
 
+def _collapse_expected(label: str) -> str:
+    return INTENT_COLLAPSE_MAP.get(label, label)
+
+
 def run_calibration(
     calibration_path: Path = DEFAULT_CALIBRATION_PATH,
     *,
@@ -55,9 +62,9 @@ def run_calibration(
     thresholds = get_thresholds()
     embedder = get_embedder(backend=backend, thresholds=thresholds)
 
-    labels = ["blocker", "open_question", "followup", "status_update", "joke", "sarcasm", "casual", "none"]
-    confusion_raw: dict[str, Counter[str]] = defaultdict(Counter)
-    confusion_effective: dict[str, Counter[str]] = defaultdict(Counter)
+    labels = ["blocker", "open_question", "followup", "status_update", "no_action", "none"]
+    confusion_embed: dict[str, Counter[str]] = defaultdict(Counter)
+    confusion_cascade: dict[str, Counter[str]] = defaultdict(Counter)
 
     per_intent_stats: dict[str, dict[str, int]] = {
         lbl: {
@@ -67,6 +74,8 @@ def run_calibration(
             "silenced": 0,
             "false_speak": 0,
             "correct_but_silenced": 0,
+            "rules_caught": 0,
+            "cascade_false_speak": 0,
         }
         for lbl in labels
     }
@@ -78,37 +87,77 @@ def run_calibration(
     scores_none: list[float] = []
     gaps_none: list[float] = []
 
-    false_speaks: list[dict[str, Any]] = []
-    correct_silenced_cases: list[dict[str, Any]] = []
-    total_silenced = 0
+    embed_false_speaks: list[dict[str, Any]] = []
+    cascade_false_speaks: list[dict[str, Any]] = []
+    rules_caught_breakdown: Counter[str] = Counter()
+    total_silenced_embed = 0
+    total_rules_caught = 0
 
     for case in cases:
-        expected = case["expected"]
+        expected = _collapse_expected(case["expected"])
         text = case["text"]
+        msg = {
+            "id": case["id"],
+            "sender_id": "u-cal",
+            "sender_name": "Aarav",
+            "text": text,
+            "is_agent": False,
+            "created_at": "2026-11-26T00:00:00Z",
+        }
+        rule_eval = evaluate_rules(msg, [], DEFAULT_AGENTS)
         res = match_intent(text, embedder=embedder, thresholds=thresholds)
 
-        predicted_effective = res.top_intent if res.top_intent is not None else "none"
+        predicted_embed = res.top_intent if res.top_intent is not None else "none"
         raw_pred = res.raw_top_intent
 
-        confusion_raw[expected][raw_pred] += 1
-        confusion_effective[expected][predicted_effective] += 1
-
+        confusion_embed[expected][predicted_embed] += 1
         st = per_intent_stats[expected]
         st["total"] += 1
         if res.silenced:
             st["silenced"] += 1
-            total_silenced += 1
+            total_silenced_embed += 1
+
+        # Cascade prediction (rules -> embeddings)
+        if rule_eval.recommended_action != "pass_to_embeddings":
+            st["rules_caught"] += 1
+            total_rules_caught += 1
+            if rule_eval.recommended_action == "silence":
+                cascade_pred = "none"
+                rules_caught_breakdown["silence:" + "+".join(rule_eval.matched_rules)] += 1
+            else:
+                cascade_pred = rule_eval.rule_intent or predicted_embed
+                rules_caught_breakdown["speak:" + (rule_eval.rule_intent or "mention")] += 1
+        else:
+            cascade_pred = predicted_embed
+        confusion_cascade[expected][cascade_pred] += 1
+
+        if cascade_pred != expected and cascade_pred != "none":
+            # In cascade, predicting no_action stays silent in policy too, but flag intent mismatch when not silenced
+            if cascade_pred != "no_action" or expected not in ("no_action", "none"):
+                pass
+        if cascade_pred != expected and cascade_pred not in ("none",):
+            st["cascade_false_speak"] += 1
+            cascade_false_speaks.append(
+                {
+                    "id": case["id"],
+                    "expected": expected,
+                    "predicted": cascade_pred,
+                    "via": rule_eval.recommended_action if rule_eval.recommended_action != "pass_to_embeddings" else "embeddings",
+                    "matched_rules": rule_eval.matched_rules,
+                    "text": text,
+                }
+            )
 
         if expected == "none":
             scores_none.append(res.score)
             gaps_none.append(res.gap)
             if not res.silenced:
                 st["false_speak"] += 1
-                false_speaks.append(
+                embed_false_speaks.append(
                     {
                         "id": case["id"],
                         "expected": expected,
-                        "predicted": predicted_effective,
+                        "predicted": predicted_embed,
                         "score": res.score,
                         "gap": res.gap,
                         "text": text,
@@ -123,18 +172,6 @@ def run_calibration(
                 gaps_correct_raw.append(res.gap)
                 if res.silenced:
                     st["correct_but_silenced"] += 1
-                    correct_silenced_cases.append(
-                        {
-                            "id": case["id"],
-                            "expected": expected,
-                            "score": res.score,
-                            "second": res.second_intent,
-                            "second_score": res.second_score,
-                            "gap": res.gap,
-                            "reason": res.silence_reason,
-                            "text": text,
-                        }
-                    )
                 else:
                     st["effective_correct"] += 1
             else:
@@ -142,11 +179,11 @@ def run_calibration(
                 gaps_incorrect_raw.append(res.gap)
                 if not res.silenced:
                     st["false_speak"] += 1
-                    false_speaks.append(
+                    embed_false_speaks.append(
                         {
                             "id": case["id"],
                             "expected": expected,
-                            "predicted": predicted_effective,
+                            "predicted": predicted_embed,
                             "score": res.score,
                             "gap": res.gap,
                             "text": text,
@@ -161,12 +198,15 @@ def run_calibration(
             "intent_min_score": thresholds.fake_intent_min_score if embedder.is_fake else thresholds.intent_min_score,
             "intent_min_gap": thresholds.fake_intent_min_gap if embedder.is_fake else thresholds.intent_min_gap,
         },
-        "total_silenced": total_silenced,
-        "total_false_speak": sum(s["false_speak"] for s in per_intent_stats.values()),
+        "total_silenced_embed": total_silenced_embed,
+        "total_false_speak_embed": sum(s["false_speak"] for s in per_intent_stats.values()),
         "total_correct_but_silenced": sum(s["correct_but_silenced"] for s in per_intent_stats.values()),
+        "total_rules_caught": total_rules_caught,
+        "total_false_speak_cascade": sum(s["cascade_false_speak"] for s in per_intent_stats.values()),
+        "rules_caught_breakdown": dict(rules_caught_breakdown),
         "per_intent": per_intent_stats,
-        "confusion_effective": {k: dict(v) for k, v in confusion_effective.items()},
-        "confusion_raw": {k: dict(v) for k, v in confusion_raw.items()},
+        "confusion_embed": {k: dict(v) for k, v in confusion_embed.items()},
+        "confusion_cascade": {k: dict(v) for k, v in confusion_cascade.items()},
         "distributions": {
             "correct_raw_score": _percentiles(scores_correct_raw),
             "correct_raw_gap": _percentiles(gaps_correct_raw),
@@ -175,38 +215,43 @@ def run_calibration(
             "none_score": _percentiles(scores_none),
             "none_gap": _percentiles(gaps_none),
         },
-        "false_speaks": false_speaks,
-        "correct_but_silenced": correct_silenced_cases,
+        "embed_false_speaks": embed_false_speaks,
+        "cascade_false_speaks": cascade_false_speaks,
     }
 
 
-def _print_dist(name: str, dist: dict[str, float]) -> None:
-    if not dist:
-        print(f"  {name}: (empty, n=0)")
-        return
-    print(
-        f"  {name:22s} n={dist['n']:2d} | min={dist['min']:.4f} p10={dist['p10']:.4f} "
-        f"p25={dist['p25']:.4f} p50={dist['p50']:.4f} p75={dist['p75']:.4f} "
-        f"p90={dist['p90']:.4f} max={dist['max']:.4f}"
-    )
+def _print_matrix(title: str, matrix: dict[str, dict[str, int]]) -> None:
+    all_cols = ["blocker", "open_question", "followup", "status_update", "no_action", "none"]
+    short_cols = ["blk", "oq", "fu", "stat", "no_act", "none"]
+    print(f"\n--- {title} (rows=expected, cols=predicted) ---")
+    print(f"{'Expected':14s} | " + " ".join(f"{c:>6s}" for c in short_cols))
+    print("-" * 62)
+    for row_lbl in all_cols:
+        row_counts = matrix.get(row_lbl, {})
+        vals = " ".join(f"{row_counts.get(col, 0):6d}" for col in all_cols)
+        print(f"{row_lbl:14s} | {vals}")
 
 
 def print_report(summary: dict[str, Any]) -> None:
-    print(f"=== Calibration Report (backend={summary['backend']}, is_fake={summary['is_fake']}) ===")
+    print(f"=== Calibration Report (collapsed no_action, backend={summary['backend']}) ===")
     print(
         f"Cases: {summary['total_cases']} | Thresholds: min_score={summary['thresholds']['intent_min_score']} "
         f"min_gap={summary['thresholds']['intent_min_gap']}"
     )
     print(
-        f"Silenced total: {summary['total_silenced']} | "
-        f"False-speak (wrong intent & NOT silenced): {summary['total_false_speak']} | "
-        f"Correct-but-silenced (raw intent right, suppressed by threshold): {summary['total_correct_but_silenced']}"
+        f"Embeddings-only -> Silenced: {summary['total_silenced_embed']} | "
+        f"False-speak: {summary['total_false_speak_embed']} | "
+        f"Correct-but-silenced: {summary['total_correct_but_silenced']}"
+    )
+    print(
+        f"Rules + Embeddings Cascade -> Rules caught before embeddings: {summary['total_rules_caught']}/{summary['total_cases']} | "
+        f"Cascade False-speak: {summary['total_false_speak_cascade']}"
     )
 
     print("\n--- Per-Intent Breakdown ---")
     header = (
-        f"{'Intent':14s} | {'N':>2s} | {'RawAcc':>7s} | {'EffAcc':>7s} | "
-        f"{'Silenced':>8s} | {'FalseSpk':>8s} | {'CorrSil':>7s}"
+        f"{'Intent':14s} | {'N':>2s} | {'RawAcc':>7s} | {'EmbEff':>7s} | "
+        f"{'RuleHit':>7s} | {'EmbFSpk':>7s} | {'CasFSpk':>7s} | {'CorrSil':>7s}"
     )
     print(header)
     print("-" * len(header))
@@ -216,41 +261,21 @@ def print_report(summary: dict[str, Any]) -> None:
         eff_acc = f"{(st['effective_correct'] / n) * 100:5.1f}%" if n else "  0.0%"
         print(
             f"{lbl:14s} | {n:2d} | {raw_acc:>7s} | {eff_acc:>7s} | "
-            f"{st['silenced']:8d} | {st['false_speak']:8d} | {st['correct_but_silenced']:7d}"
+            f"{st['rules_caught']:7d} | {st['false_speak']:7d} | {st['cascade_false_speak']:7d} | {st['correct_but_silenced']:7d}"
         )
 
-    all_cols = ["blocker", "open_question", "followup", "status_update", "joke", "sarcasm", "casual", "none"]
-    short_cols = ["blk", "oq", "fu", "stat", "joke", "sarc", "cas", "none"]
-    print("\n--- Confusion Matrix (Effective Prediction: rows=expected, cols=predicted) ---")
-    print(f"{'Expected':14s} | " + " ".join(f"{c:>5s}" for c in short_cols))
-    print("-" * 68)
-    for row_lbl in all_cols:
-        row_counts = summary["confusion_effective"].get(row_lbl, {})
-        vals = " ".join(f"{row_counts.get(col, 0):5d}" for col in all_cols)
-        print(f"{row_lbl:14s} | {vals}")
+    _print_matrix("Embeddings-Only Confusion Matrix", summary["confusion_embed"])
+    _print_matrix("Rules + Embeddings Cascade Confusion Matrix", summary["confusion_cascade"])
 
-    print("\n--- Score & Gap Distributions ---")
-    d = summary["distributions"]
-    _print_dist("correct_raw_score", d["correct_raw_score"])
-    _print_dist("incorrect_raw_score", d["incorrect_raw_score"])
-    _print_dist("none_noise_score", d["none_score"])
-    _print_dist("correct_raw_gap", d["correct_raw_gap"])
-    _print_dist("incorrect_raw_gap", d["incorrect_raw_gap"])
-    _print_dist("none_noise_gap", d["none_gap"])
+    print("\n--- Rules Caught Before Embeddings Breakdown ---")
+    for k, v in sorted(summary["rules_caught_breakdown"].items()):
+        print(f"  {k}: {v}")
 
-    print(f"\n--- False-Speak Cases ({len(summary['false_speaks'])}) ---")
-    for fs in summary["false_speaks"]:
+    print(f"\n--- Cascade False-Speak Cases ({len(summary['cascade_false_speaks'])}) ---")
+    for fs in summary["cascade_false_speaks"]:
         print(
-            f"  [{fs['id']}] exp={fs['expected']} pred={fs['predicted']} "
-            f"score={fs['score']:.4f} gap={fs['gap']:.4f} | {fs['text']}"
-        )
-
-    print(f"\n--- Correct-But-Silenced Cases ({len(summary['correct_but_silenced'])}) ---")
-    for cs in summary["correct_but_silenced"]:
-        print(
-            f"  [{cs['id']}] exp={cs['expected']} score={cs['score']:.4f} "
-            f"2nd={cs['second']}({cs['second_score']:.4f}) gap={cs['gap']:.4f} "
-            f"reason={cs['reason']} | {cs['text']}"
+            f"  [{fs['id']}] exp={fs['expected']} pred={fs['predicted']} via={fs['via']} "
+            f"rules={fs['matched_rules']} | {fs['text']}"
         )
 
 

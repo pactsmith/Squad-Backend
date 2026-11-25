@@ -133,7 +133,25 @@ def test_evaluate_rules_cascade_precedence() -> None:
     assert evaluate_rules(_msg("haha mast mazak tha"), [], SAMPLE_AGENTS).recommended_action == "silence"
     assert evaluate_rules(_msg("theek hai"), [], SAMPLE_AGENTS).recommended_action == "silence"
 
-    # 4. Real substantive problem -> passes to embeddings
-    r_real = evaluate_rules(_msg("Staging pe auth token refresh 401 de raha hai kal se"), [], SAMPLE_AGENTS)
+    # 4. Blocker and open_question rule hits (without laughter/h2h) -> speak directly
+    r_blk = evaluate_rules(_msg("Staging pe auth token refresh 502 error de raha hai"), [], SAMPLE_AGENTS)
+    assert r_blk.recommended_action == "speak"
+    assert r_blk.rule_intent == "blocker"
+
+    r_oq = evaluate_rules(_msg("Kya hum retry limit 3 rakhein ya 5 rakhein?"), [], SAMPLE_AGENTS)
+    assert r_oq.recommended_action == "speak"
+    assert r_oq.rule_intent == "open_question"
+
+    # 5. Hinglish negative: joke mentioning "fail" must still silence via laughter guard
+    r_joke_fail = evaluate_rules(_msg("haha mera code fail ho gaya aaj toh party hogi lol"), [], SAMPLE_AGENTS)
+    assert r_joke_fail.recommended_action == "silence"
+    assert "laughter_or_joke" in r_joke_fail.matched_rules
+
+    # 6. Human-to-human question mentioning '?' stays silent
+    r_h2h_q = evaluate_rules(_msg("Rohan tumne build fail dekha kya?"), [], SAMPLE_AGENTS)
+    assert r_h2h_q.recommended_action == "silence"
+    assert "human_to_human" in r_h2h_q.matched_rules
+
+    # 7. Substantive status/followup message without blocker/oq triggers -> pass_to_embeddings
+    r_real = evaluate_rules(_msg("Kal jo schema changes review ke liye bheje the unpar update chahiye"), [], SAMPLE_AGENTS)
     assert r_real.recommended_action == "pass_to_embeddings"
-    assert r_real.matched_rules == ()

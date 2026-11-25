@@ -25,6 +25,35 @@ _LAUGHTER_EMOJIS = frozenset({"😂", "🤣", "😆", "😹", "😜", "😝", "�
 # Mention pattern avoiding emails like user@example.com
 _MENTION_RE = re.compile(r"(?<![A-Za-z0-9_.])@([A-Za-z0-9_-]+)")
 
+# Blocker patterns (Hinglish + English production/staging/CI failure signals)
+_BLOCKER_STRONG_RE = re.compile(
+    r"(?:"
+    r"\b(?:502|500|503|504|bad\s+gateway|oomkilled|deadlock|outage|timed?\s*out)\b"
+    r"|\b(?:nahi\s+chal\s+raha|ruk\s+gaya|ruka\s+hua|baith\s+gaya|baith\s+gayi)\b"
+    r"|\b(?:crash(?:es|ed|ing)?|stuck|blocker|regression)\b"
+    r"|\b(?:server|prod(?:uction)?|staging|db|database|redis|api|service|pod|pipeline|build|ci|deploy(?:ment)?)\b[^.!?\n]{0,40}\b(?:down|fail(?:s|ed|ing)?|broken|error|reject(?:ing)?|exhaust(?:ed)?)\b"
+    r"|\b(?:fail(?:s|ed|ing)?|error|down)\b[^.!?\n]{0,30}\b(?:prod(?:uction)?|staging|deploy(?:ment)?|build|ci|main|login|signup|checkout|webhook|auth|db|database)\b"
+    r"|\b(?:500|502|503|401|403)\s+(?:de\s+raha|aa\s+raha|error|throw)\b"
+    r")",
+    re.IGNORECASE,
+)
+_BLOCKER_NEGATION_RE = re.compile(
+    r"\b(?:all\s+(?:tests?\s+)?pass(?:ed)?|sab\s+pass|resolved|fixed|green\s+hai|no\s+errors?|zero\s+errors?|completed\s+successfully)\b",
+    re.IGNORECASE,
+)
+
+# Open-question patterns: requires '?' AND explicit technical/decision framing
+_OPEN_QUESTION_PHRASES_RE = re.compile(
+    r"(?:"
+    r"\bkisi\s+ko\s+pata\b"
+    r"|\bkya\s+(?:hum|hume|humko|ye|yeh)\b[^?\n]{1,65}\bya\b"
+    r"|\b(?:rakhein|karein|chahiye|banayein|use\s+karein)\s+ya\b"
+    r"|\bhow\s+(?:do\s+we|should\s+we|can\s+we)\b"
+    r"|\b(?:should\s+we|do\s+we\s+need|who\s+owns|which\s+\w+\s+handles|what\s+threshold|does\s+anyone\s+know|can\s+someone\s+confirm|are\s+we\s+supporting)\b"
+    r")",
+    re.IGNORECASE,
+)
+
 # Hinglish 2nd-person pronouns / addressing markers
 _H2H_PRONOUN_WORDS = (
     "tu",
@@ -187,6 +216,9 @@ class RuleEvaluation:
     addressed_human: str | None = None
     is_agent_sender: bool = False
     agent_depth: int = 0
+    is_blocker_rule: bool = False
+    is_open_question_rule: bool = False
+    rule_intent: str | None = None
     matched_rules: tuple[str, ...] = field(default_factory=tuple)
     recommended_action: str = "pass_to_embeddings"  # "speak" | "silence" | "pass_to_embeddings"
 
@@ -243,7 +275,6 @@ def detect_agent_mentions(
             seen.add(canonical)
             found.append(canonical)
 
-    # Also match exact multi-word @Display Name like "@Tech Lead" or "@QA Agent"
     lowered = text.lower()
     for agent in agents:
         if not agent.get("enabled", True):
@@ -293,9 +324,9 @@ def detect_reply_to_agent(
 
 def _is_emoji_char(ch: str) -> bool:
     code = ord(ch)
-    if ch in {"\u200d", "\ufe0f", "\ufe0e"}:  # ZWJ and variation selectors
+    if ch in {"\u200d", "\ufe0f", "\ufe0e"}:
         return True
-    if 0x1F3FB <= code <= 0x1F3FF:  # Fitzpatrick skin tones
+    if 0x1F3FB <= code <= 0x1F3FF:
         return True
     if (
         0x1F300 <= code <= 0x1FAFF
@@ -346,6 +377,22 @@ def is_very_short(text: str | None) -> bool:
     return len(words) <= 2 and len(cleaned) <= 8 and "?" not in text
 
 
+def detect_blocker_rule(text: str | None) -> bool:
+    """Detect deterministic blocker/outage signals (502/500, down, crash, stuck, nahi chal raha, deploy fail)."""
+    if not text:
+        return False
+    if _BLOCKER_NEGATION_RE.search(text):
+        return False
+    return bool(_BLOCKER_STRONG_RE.search(text))
+
+
+def detect_open_question_rule(text: str | None) -> bool:
+    """Detect structured open technical/product questions containing '?' plus Hinglish/English framing."""
+    if not text or "?" not in text:
+        return False
+    return bool(_OPEN_QUESTION_PHRASES_RE.search(text))
+
+
 def extract_human_names(
     recent: Sequence[Mapping[str, Any]],
     extra_human_names: Iterable[str] = (),
@@ -387,7 +434,6 @@ def detect_human_to_human(
         return False, None
 
     alias_map = build_agent_alias_map(agents)
-    # Explicit @handle that does NOT resolve to any agent indicates human targeting
     for match in _MENTION_RE.finditer(text):
         handle = match.group(1)
         if _normalize_token(handle) not in alias_map:
@@ -396,15 +442,12 @@ def detect_human_to_human(
     has_pronoun = bool(_H2H_PRONOUN_RE.search(text))
     known_names = extract_human_names(recent, extra_human_names=extra_human_names)
 
-    # 1. Known human name from recent chat paired with 2nd-person pronoun anywhere
     if has_pronoun:
         for name in known_names:
             pattern = re.compile(rf"\b{re.escape(name)}\b", re.IGNORECASE)
             if pattern.search(text):
                 return True, name
 
-    # 2. Direct vocative pattern: "<Name>[,] (tumne|tum|tu|aap...)" even if sender wasn't in recent[]
-    # Allow hyphens inside identifier so "@tech-lead" isn't split into "tech" + "lead".
     vocative_before = re.search(
         r"(?<![A-Za-z0-9_-])@?([A-Za-z][A-Za-z0-9_-]{1,30})\s*,?\s+(?:"
         + "|".join(_H2H_PRONOUN_WORDS)
@@ -420,7 +463,6 @@ def detect_human_to_human(
         ):
             return True, candidate
 
-    # 3. Pronoun before a trailing capitalized name (e.g., "tumne dekha kya Rahul?")
     vocative_after = re.search(
         r"\b(?:"
         + "|".join(_H2H_PRONOUN_WORDS)
@@ -461,6 +503,8 @@ def evaluate_rules(
         agents,
         extra_human_names=extra_human_names,
     )
+    blocker_hit = detect_blocker_rule(text)
+    oq_hit = detect_open_question_rule(text)
 
     matched: list[str] = []
     if is_agent_sender:
@@ -479,17 +523,33 @@ def evaluate_rules(
         matched.append("very_short")
     if h2h:
         matched.append("human_to_human")
+    if blocker_hit:
+        matched.append("blocker_pattern")
+    if oq_hit:
+        matched.append("open_question_pattern")
 
-    # Determine immediate rule recommendation:
-    # 1. Never respond to empty messages or agent messages at/beyond depth >= 1
+    rule_intent: str | None = None
+    # Precedence:
+    # 1. Agent sender / empty -> silence (loop & null safety)
     if empty or is_agent_sender:
         action = "silence"
-    # 2. Explicit agent @mention or reply to an agent message overrides soft silence markers
+    # 2. Explicit @mention or reply to agent -> speak
     elif mentioned or replied_agent:
         action = "speak"
-    # 3. Emoji-only, jokes/laughter, human-to-human addressing, or short filler default to silence
+        if blocker_hit:
+            rule_intent = "blocker"
+        elif oq_hit:
+            rule_intent = "open_question"
+    # 3. Laughter/jokes/emoji-only/very-short/human-to-human -> silence (wins over accidental 'fail' inside a joke)
     elif emoji_only or laughter or h2h or short:
         action = "silence"
+    # 4. Blocker or open_question rule hits -> speak directly with deterministic rule_intent
+    elif blocker_hit:
+        action = "speak"
+        rule_intent = "blocker"
+    elif oq_hit:
+        action = "speak"
+        rule_intent = "open_question"
     else:
         action = "pass_to_embeddings"
 
@@ -504,6 +564,9 @@ def evaluate_rules(
         addressed_human=addressed_human,
         is_agent_sender=is_agent_sender,
         agent_depth=agent_depth,
+        is_blocker_rule=blocker_hit,
+        is_open_question_rule=oq_hit,
+        rule_intent=rule_intent,
         matched_rules=tuple(matched),
         recommended_action=action,
     )

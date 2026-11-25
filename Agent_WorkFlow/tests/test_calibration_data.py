@@ -45,8 +45,6 @@ def test_calibration_runner_executes_cleanly_with_fake_and_default_backends() ->
         "open_question",
         "followup",
         "status_update",
-        "joke",
-        "sarcasm",
-        "casual",
+        "no_action",
         "none",
     }

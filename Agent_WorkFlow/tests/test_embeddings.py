@@ -94,6 +94,17 @@ def test_fake_embedder_normalization_caching_and_silence_gap(tmp_path: Path) -> 
     assert matcher_2.loaded_from_cache is True
     assert np.allclose(matcher_1.matrix, matcher_2.matrix)
 
+    # Collapsing joke/sarcasm/casual -> no_action in matcher output
+    res_no_action = match_intent(
+        "haha bilkul friday ko force push mazak chal raha hai lol",
+        embedder=emb,
+        cache_path=cache_file,
+    )
+    assert res_no_action.raw_top_intent == "no_action"
+    assert "joke" not in res_no_action.all_scores
+    assert "sarcasm" not in res_no_action.all_scores
+    assert "casual" not in res_no_action.all_scores
+
     # Low-score gibberish should default to silence
     res_silent = match_intent(
         "zzzzxqwert plmokn",

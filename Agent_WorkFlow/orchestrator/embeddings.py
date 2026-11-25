@@ -36,6 +36,13 @@ from orchestrator.config import (
 
 _TOKEN_RE = re.compile(r"[a-z0-9_]+|[\U0001F300-\U0001FAFF]", re.IGNORECASE)
 
+# Merge joke, sarcasm, and casual into a single non-actionable intent at match time
+INTENT_COLLAPSE_MAP: dict[str, str] = {
+    "joke": "no_action",
+    "sarcasm": "no_action",
+    "casual": "no_action",
+}
+
 
 class EmbedderProtocol(Protocol):
     backend_name: str
@@ -425,6 +432,16 @@ def get_domain_matcher(
     return _MATCHER_CACHE[key]
 
 
+def _collapse_intent_scores(scores: Mapping[str, float]) -> dict[str, float]:
+    """Collapse joke, sarcasm, and casual scores into 'no_action' taking the max similarity."""
+    collapsed: dict[str, float] = {}
+    for intent_name, score in scores.items():
+        canonical = INTENT_COLLAPSE_MAP.get(intent_name, intent_name)
+        if canonical not in collapsed or score > collapsed[canonical]:
+            collapsed[canonical] = score
+    return collapsed
+
+
 def match_intent(
     text: str,
     *,
@@ -438,7 +455,8 @@ def match_intent(
     emb = embedder or get_embedder(thresholds=cfg)
     matcher = get_intent_matcher(embedder=emb, cache_path=cache_path)
 
-    scores = matcher.score_labels(text, query_vec=query_vec)
+    raw_scores = matcher.score_labels(text, query_vec=query_vec)
+    scores = _collapse_intent_scores(raw_scores)
     if not scores:
         return IntentMatchResult(
             top_intent=None,

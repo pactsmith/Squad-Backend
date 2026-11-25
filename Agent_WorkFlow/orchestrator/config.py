@@ -44,7 +44,7 @@ class OrchestratorThresholds:
     default_max_msgs_per_10min: int = 4            # GUESS: per-agent rate cap
 
     # Intents that warrant agent silence by default (unless explicitly @mentioned)
-    silent_intents: tuple[str, ...] = ("joke", "sarcasm", "casual", "status_update")
+    silent_intents: tuple[str, ...] = ("no_action", "joke", "sarcasm", "casual", "status_update")
     actionable_intents: tuple[str, ...] = ("blocker", "open_question", "followup")
 
 
