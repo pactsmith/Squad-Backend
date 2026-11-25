@@ -68,6 +68,9 @@ class McpRepository:
         2. Encrypts sensitive credentials.
         3. Upserts connection in user_mcp_connections table.
         """
+        # Validate credentials with external provider
+        validation = await mcp_client.validate_credentials(provider, credentials or {})
+
         # Discover tools
         tools = []
         catalog_entry = next((c for c in BUILTIN_INTEGRATIONS_CATALOG if c["provider"] == provider), None)
@@ -85,6 +88,10 @@ class McpRepository:
         encrypted_creds = encrypt_credentials(credentials or {})
         conn_name = name or default_name
         meta = metadata or {}
+        if validation.get("metadata"):
+            meta.update(validation["metadata"])
+        if validation.get("account"):
+            meta["account"] = validation["account"]
         if credentials and "token" in credentials:
             meta["token_masked"] = credentials["token"][:4] + "..." if len(credentials["token"]) > 4 else "****"
 

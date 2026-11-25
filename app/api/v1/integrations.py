@@ -75,6 +75,8 @@ async def connect_integration(req: McpConnectRequest):
             "message": f"Successfully connected {connection.get('name')}",
             "connection": connection
         }
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Failed to connect integration: {str(e)}")
 
