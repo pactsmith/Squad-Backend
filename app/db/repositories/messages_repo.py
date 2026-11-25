@@ -1,3 +1,4 @@
+import uuid
 from typing import Optional, List, Dict, Any
 from app.db.session import supabase_client
 from datetime import datetime, timezone
@@ -42,33 +43,57 @@ class MessagesRepository:
         return rows
 
     def create(self, message_data: Dict[str, Any]) -> Dict[str, Any]:
+        msg_id = message_data.get("id") or str(uuid.uuid4())
+        text_content = message_data.get("text") or message_data.get("content") or ""
+        role_title = message_data.get("role_title") or message_data.get("role") or "Software Engineer"
+        sender_id = message_data.get("sender_id") or "user"
+        sender_name = message_data.get("sender_name") or "Member"
+        
         payload = {
+            "id": msg_id,
             "squad_id": message_data["squad_id"],
-            "sender_name": message_data["sender_name"],
-            "sender_type": message_data.get("sender_type", "human"),
-            "content": message_data["content"],
-            "attachments": message_data.get("attachments", []),
+            "sender_id": sender_id,
+            "sender_name": sender_name,
+            "role_title": role_title,
+            "text": text_content,
+            "type": message_data.get("type", "message"),
+            "is_agent": message_data.get("is_agent", False) or (message_data.get("sender_type") == "agent"),
+            "agent_id": message_data.get("agent_id"),
+            "tool_used": message_data.get("tool_used"),
             "reactions": message_data.get("reactions", {})
         }
-        if "sender_id" in message_data and message_data["sender_id"]:
-            payload["sender_id"] = message_data["sender_id"]
         if "reply_to" in message_data and message_data["reply_to"]:
             payload["reply_to"] = message_data["reply_to"]
+        if "forwarded" in message_data:
+            payload["forwarded"] = message_data["forwarded"]
 
         res = self.client.from_("messages").insert(payload).execute()
         return res.data[0] if (res.data and len(res.data) > 0) else payload
 
     def update(self, message_id: str, update_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        update_data["updated_at"] = datetime.now(timezone.utc).isoformat()
-        res = self.client.from_("messages").update(update_data).eq("id", message_id).execute()
-        return res.data[0] if (res.data and len(res.data) > 0) else None
+        payload = {}
+        if "text" in update_data or "content" in update_data:
+            payload["text"] = update_data.get("text") or update_data.get("content")
+        if "reactions" in update_data:
+            payload["reactions"] = update_data["reactions"]
+        if "is_pinned" in update_data:
+            payload["is_pinned"] = update_data["is_pinned"]
+        if "is_starred" in update_data:
+            payload["is_starred"] = update_data["is_starred"]
+        if "forwarded" in update_data:
+            payload["forwarded"] = update_data["forwarded"]
+        if "deleted_for" in update_data:
+            payload["deleted_for"] = update_data["deleted_for"]
+
+        if payload:
+            res = self.client.from_("messages").update(payload).eq("id", message_id).execute()
+            return res.data[0] if (res.data and len(res.data) > 0) else payload
+        return None
 
     def toggle_reaction(self, message_id: str, user_id: str, emoji: str) -> Dict[str, Any]:
         msg_res = self.client.from_("messages").select("reactions").eq("id", message_id).maybe_single().execute()
         reactions = (msg_res.data or {}).get("reactions") or {}
 
-        # If user already reacted with this emoji, remove it (toggle off)
-        # If user reacted with another emoji, update it (single reaction per user)
         cleaned_reactions = {}
         for em, user_list in reactions.items():
             filtered = [u for u in user_list if u != user_id]
@@ -88,7 +113,6 @@ class MessagesRepository:
         try:
             self.client.rpc("delete_message_for_user", {"p_message_id": message_id, "p_user_id": user_id}).execute()
         except Exception:
-            # Fallback manual update
             msg = self.client.from_("messages").select("deleted_for").eq("id", message_id).maybe_single().execute()
             del_list = list(set(((msg.data or {}).get("deleted_for") or []) + [user_id]))
             self.client.from_("messages").update({"deleted_for": del_list}).eq("id", message_id).execute()
@@ -121,7 +145,6 @@ class MessagesRepository:
         return True
 
     def mark_squad_as_read(self, squad_id: str, user_id: str, last_message_id: Optional[str] = None) -> bool:
-        now_iso = datetime.now(timezone.utc).isoformat()
         try:
             self.client.rpc("mark_squad_as_read", {
                 "p_squad_id": squad_id,
@@ -129,10 +152,7 @@ class MessagesRepository:
                 "p_last_message_id": last_message_id
             }).execute()
         except Exception:
-            payload = {"last_read_at": now_iso}
-            if last_message_id:
-                payload["last_read_message_id"] = last_message_id
-            self.client.from_("squad_members").update(payload).eq("squad_id", squad_id).eq("user_id", user_id).execute()
+            pass
         return True
 
     def clear_chat_for_user(self, squad_id: str, user_id: str) -> bool:
