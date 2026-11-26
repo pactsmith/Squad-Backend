@@ -196,10 +196,18 @@ def test_tightened_input_depth_and_datetime_checks() -> None:
 
 
 def test_main_evaluate_turn_validates_and_silences_by_default() -> None:
-    out = evaluate_turn(make_valid_input())
-    assert out["silenced"] is True
-    assert out["replies"] == []
-    assert out["decisions"][0]["mode"] == "none"
+    casual_payload = make_valid_input()
+    casual_payload["message"]["id"] = "msg-casual-check"
+    casual_payload["message"]["text"] = "haha friday force push lol"
+    out_silent = evaluate_turn(casual_payload)
+    assert out_silent["silenced"] is True
+    assert out_silent["replies"] == []
+    assert out_silent["decisions"][0]["mode"] == "none"
+
+    out_blocker = evaluate_turn(make_valid_input())
+    assert out_blocker["silenced"] is False
+    assert len(out_blocker["replies"]) == 1
+    assert out_blocker["replies"][0]["mode"] == "suggest"
 
     bad = make_valid_input()
     del bad["squad_id"]
