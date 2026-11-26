@@ -1,0 +1,25 @@
+{
+  "id": "product-mgr",
+  "name": "Product Manager",
+  "role": "Product scope, acceptance criteria, user stories & metrics",
+  "enabled": true,
+  "default_mode": "suggest",
+  "triggers": [
+    "scope",
+    "sprint",
+    "kpi",
+    "acceptance",
+    "roadmap",
+    "milestone",
+    "onboarding",
+    "priority",
+    "launch",
+    "metrics"
+  ],
+  "max_msgs_per_10min": 4,
+  "cooldown_sec": 30,
+  "min_confidence": 0.65,
+  "wait_before_speaking_sec": 6,
+  "verbosity": "concise",
+  "domains": ["product", "scope", "ux", "metrics"]
+}

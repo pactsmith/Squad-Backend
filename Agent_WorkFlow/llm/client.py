@@ -119,14 +119,20 @@ class LLMClient:
         if "mode=react" in sys_low:
             return "👀", "fake-deterministic"
 
-        concise = "mode=suggest" in sys_low or "1-2 lines" in sys_low or "terse" in sys_low or "concise" in sys_low
-        if concise:
+        if "mode=suggest" in sys_low or "1-2 lines" in sys_low or "verbosity=terse" in sys_low:
             text = f"Suggestion: Check root cause and recent changes for: {last_user[:80]}."
+        elif "verbosity=detailed" in sys_low:
+            text = (
+                f"Detailed analysis for ({last_user[:80]}):\n"
+                "1. Inspect recent deployment/service logs and isolate the failing component.\n"
+                "2. Check regression diffs or configuration changes in staging before live traffic.\n"
+                "3. Prepare a rollback path and share verified metrics in the squad thread."
+            )
         else:
             text = (
-                f"Looked at your message ({last_user[:80]}). "
-                "Step 1: Verify logs and recent PR diffs. "
-                "Step 2: Confirm reproduction and rollback readiness before patching."
+                f"Looked at your message ({last_user[:80]}).\n"
+                "1. Verify service logs and recent PR diffs.\n"
+                "2. Confirm reproduction and rollback readiness before patching."
             )
         return text, "fake-deterministic"
 
