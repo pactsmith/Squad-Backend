@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 
+import httpx
+import pytest
+
+from llm.client import LLMClient
 from orchestrator.config import INTENTS_DIR
-from scripts.run_scenarios import DEFAULT_SCENARIOS_PATH, run_scenarios
+from scripts.run_scenarios import DEFAULT_SCENARIOS_PATH, main as scenarios_main, run_scenarios
 
 
 def test_scenario_suite_count_synthetic_flags_and_no_intent_leakage() -> None:
@@ -54,3 +59,44 @@ def test_scenario_runner_safety_invariants_and_honest_reporting() -> None:
 
     # Zero false speaks allowed across core suite
     assert summary["false_speak_count"] == 0
+
+
+def test_run_scenarios_uses_env_llm_provider_and_show_replies_prints_stdout_only(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setenv("LLM_FALLBACK_ORDER", "ollama,fake")
+    monkeypatch.setenv("OLLAMA_MODEL", "mock-ollama-model")
+
+    def mock_ollama(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"message": {"content": "Mock Ollama reply text"}})
+
+    # First verify run_scenarios picks up env LLM_PROVIDER directly
+    env_client = LLMClient(http_transport=httpx.MockTransport(mock_ollama))
+    assert env_client.fallback_order[0] == "ollama"
+
+    summary = run_scenarios(backend="fake", warmup_and_bench_repeats=0, llm_client=env_client)
+    assert summary["llm_provider"] == "ollama"
+    joined_views = "\n".join(summary["turn_views"])
+    assert "Mock Ollama reply text" in joined_views
+    assert "(silent)" in joined_views
+
+    # Now switch back to fake for CLI --show-replies stdout vs INFO log check
+    monkeypatch.setenv("LLM_PROVIDER", "fake")
+    monkeypatch.setenv("LLM_FALLBACK_ORDER", "fake")
+    with caplog.at_level(logging.INFO):
+        rc = scenarios_main(["--backend", "fake", "--show-replies"])
+    assert rc == 0
+
+    captured = capsys.readouterr().out
+    assert "llm_provider=fake" in captured
+    assert "[sc-02-joke-between-humans]" in captured
+    assert "reply   : (silent)" in captured
+    assert "[sc-09-mention-agent]" in captured
+    assert "decision: mode=reply agent=qa-agent" in captured
+
+    info_logs = "\n".join(rec.getMessage() for rec in caplog.records)
+    assert "bhai friday shaam ko prod deploy mazak" not in info_logs
+    assert "Production checkout gateway 502 bad gateway" not in info_logs

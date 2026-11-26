@@ -169,3 +169,40 @@ def test_end_to_end_pipeline_and_cli_replay_offline(tmp_path: Path) -> None:
     assert len(res["replies"]) == 1
     assert res["replies"][0]["agent"] == "qa-agent"
     assert res["replies"][0]["mode"] == "reply"
+
+
+def test_main_replay_show_replies_prints_console_only(
+    tmp_path: Path,
+    capsys,
+    caplog,
+) -> None:
+    import logging
+
+    scenarios_file = BASE_DIR / "tests" / "scenarios" / "scenarios_v1.json"
+    shadow_file = tmp_path / "show_replies_shadow.jsonl"
+    lock_file = tmp_path / "show_replies.lock"
+
+    with caplog.at_level(logging.INFO):
+        rc = main(
+            [
+                "--replay",
+                str(scenarios_file),
+                "--shadow-log",
+                str(shadow_file),
+                "--lock-file",
+                str(lock_file),
+                "--show-replies",
+            ]
+        )
+    assert rc == 0
+    stdout = capsys.readouterr().out
+    assert "Active LLM provider: fake" in stdout
+    assert "[sc-01-blocker-no-reply]" in stdout
+    assert "decision: mode=suggest agent=tech-lead" in stdout
+    assert "[sc-02-joke-between-humans]" in stdout
+    assert "reply   : (silent)" in stdout
+
+    # Message chat text must NOT appear in INFO logs
+    info_logs = "\n".join(rec.getMessage() for rec in caplog.records)
+    assert "Production checkout gateway 502 bad gateway" not in info_logs
+    assert "bhai friday shaam ko prod deploy mazak" not in info_logs

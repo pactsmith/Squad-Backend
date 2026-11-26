@@ -175,6 +175,40 @@ class AgentServicePipeline:
         return output
 
 
+def format_turn_console_view(
+    scenario_id: str,
+    message_text: str | None,
+    output: Mapping[str, Any],
+) -> str:
+    """Format a single turn's scenario id, message, decision, and reply/(silent) for console stdout only."""
+    decisions = output.get("decisions") or []
+    lead = next((d for d in decisions if d.get("is_lead") and d.get("mode") != "none"), None)
+    primary = lead
+    if primary is None and decisions:
+        # When silenced, prefer the decision carrying the actionable reason (e.g. cooldown over 'other_agent_explicitly_mentioned')
+        primary = next(
+            (d for d in decisions if d.get("reason") != "other_agent_explicitly_mentioned"),
+            decisions[0],
+        )
+
+    mode = primary.get("mode", "none") if primary else "none"
+    agent = primary.get("agent") if (primary and primary.get("mode") != "none") else "none"
+    reason = primary.get("reason", "silenced") if primary else "no_agents"
+
+    replies = output.get("replies") or []
+    if replies:
+        reply_str = " | ".join(f"[{r['agent']}] {r['text']}" for r in replies)
+    else:
+        reply_str = "(silent)"
+
+    return (
+        f"[{scenario_id}]\n"
+        f"  message : {message_text or ''}\n"
+        f"  decision: mode={mode} agent={agent} reason={reason}\n"
+        f"  reply   : {reply_str}"
+    )
+
+
 def evaluate_turn(
     payload: dict[str, Any],
     *,
@@ -191,6 +225,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--replay", type=Path, help="Replay local scenario JSON file with DRY_RUN writer & shadow log")
     parser.add_argument("--shadow-log", type=Path, default=None, help="Optional shadow log JSONL path")
     parser.add_argument("--lock-file", type=Path, default=None, help="Override single-instance lock file path")
+    parser.add_argument(
+        "--show-replies",
+        action="store_true",
+        help="Print scenario id, message, decision, and reply/(silent) to console stdout only",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     root = Path(__file__).resolve().parent
@@ -205,9 +244,28 @@ def main(argv: Sequence[str] | None = None) -> int:
             shadow = ShadowLogger(log_path=args.shadow_log) if args.shadow_log else ShadowLogger()
             writer = SupabaseWriter()  # DRY_RUN=true by default
             pipeline = AgentServicePipeline(shadow_logger=shadow, writer=writer)
-            turns = LocalScenarioSource(args.replay).fetch_turns()
-            results = [pipeline.process_turn(t, write_to_io=True) for t in turns]
-            print(json.dumps({"turns": len(results), "silenced": sum(1 for r in results if r["silenced"])}))
+            active_provider = pipeline.llm_client.fallback_order[0]
+            records = LocalScenarioSource(args.replay).fetch_turn_records()
+            if args.show_replies:
+                print(
+                    f"Active LLM provider: {active_provider} "
+                    f"(fallback_order={','.join(pipeline.llm_client.fallback_order)})"
+                )
+            results: list[dict[str, Any]] = []
+            for rec in records:
+                res = pipeline.process_turn(rec.turn, write_to_io=True)
+                results.append(res)
+                if args.show_replies:
+                    print(format_turn_console_view(rec.scenario_id, rec.turn["message"].get("text"), res))
+            print(
+                json.dumps(
+                    {
+                        "turns": len(results),
+                        "silenced": sum(1 for r in results if r["silenced"]),
+                        "llm_provider": active_provider,
+                    }
+                )
+            )
         return 0
 
     print(f"SquadChat Agent Service initialized at {root}")

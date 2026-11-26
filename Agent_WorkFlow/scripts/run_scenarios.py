@@ -1,13 +1,13 @@
 """Scenario suite runner for SquadChat Agent Service.
 
-Executes all scripted Hinglish/English multi-turn scenarios offline, prints per-scenario
-PASS/FAIL, overall accuracy, false-speak / false-silence rates, and p50/p95 latency.
+Executes all scripted Hinglish/English multi-turn scenarios offline or against the
+configured LLM_PROVIDER env var, prints per-scenario PASS/FAIL, overall accuracy,
+false-speak / false-silence rates, p50/p95 latency, and optional --show-replies details.
 """
 
 from __future__ import annotations
 
 import argparse
-import asyncio
 import json
 import sys
 import time
@@ -21,7 +21,7 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 from llm.client import LLMClient
-from main import AgentServicePipeline
+from main import AgentServicePipeline, format_turn_console_view
 from orchestrator.cooldown import BoundedDedupeCache, CooldownTracker
 from orchestrator.embeddings import get_embedder
 from orchestrator.policy import did_human_answer_during_wait
@@ -81,19 +81,21 @@ def run_scenarios(
     *,
     backend: str = "auto",
     warmup_and_bench_repeats: int = 10,
+    llm_client: LLMClient | None = None,
 ) -> dict[str, Any]:
     data = json.loads(scenarios_path.read_text(encoding="utf-8"))
     scenarios = data["scenarios"]
     embedder = get_embedder(backend=backend)
-    llm = LLMClient(provider="fake")
+    llm = llm_client or LLMClient()  # Reads LLM_PROVIDER and LLM_FALLBACK_ORDER from env (default: fake)
+    active_llm_provider = llm.fallback_order[0]
 
     results: list[dict[str, Any]] = []
+    turn_views: list[str] = []
     latencies_ms: list[float] = []
     false_speak_count = 0
     false_silence_count = 0
 
     for sc in scenarios:
-        # Fresh per-scenario dedupe/cooldown so earlier scenarios don't pollute later scenarios
         pipeline = AgentServicePipeline(
             embedder=embedder,
             llm_client=llm,
@@ -111,7 +113,6 @@ def run_scenarios(
             payload = _normalize_turn(raw_turn)
             t0 = time.perf_counter()
 
-            # Simulate wait_before_speaking human-answer cancellation if scenario supplies wait_newer_messages
             wait_msgs = raw_turn.get("wait_newer_messages")
             out = pipeline.process_turn(payload, now=turn_now)
             if (
@@ -120,7 +121,6 @@ def run_scenarios(
                 and any(float(d.get("wait_sec", 0.0)) > 0.0 for d in out["decisions"] if d["mode"] != "none")
                 and did_human_answer_during_wait(payload["message"], wait_msgs)
             ):
-                # Emulate wait cancellation output
                 out = {
                     "squad_id": payload["squad_id"],
                     "message_id": payload["message"]["id"],
@@ -144,6 +144,11 @@ def run_scenarios(
             latencies_ms.append(elapsed)
             turn_now += 1.0
 
+            label = f"{sc['id']}#t{idx + 1}" if len(turns) > 1 else sc["id"]
+            turn_views.append(
+                format_turn_console_view(label, payload["message"].get("text"), out)
+            )
+
             ok, detail = _check_expectation(out, exp)
             if not ok:
                 sc_passed = False
@@ -163,14 +168,15 @@ def run_scenarios(
             }
         )
 
-    # Extra repeated pass for steady-state p50/p95 pipeline latency measurement
+    # Extra repeated pass for steady-state decision latency using fake LLM to isolate orchestrator cost
+    bench_llm = LLMClient(provider="fake") if active_llm_provider != "fake" else llm
     bench_latencies: list[float] = []
     if warmup_and_bench_repeats > 0:
         for _ in range(warmup_and_bench_repeats):
             for sc in scenarios:
                 pipe_b = AgentServicePipeline(
                     embedder=embedder,
-                    llm_client=llm,
+                    llm_client=bench_llm,
                     dedupe_cache=BoundedDedupeCache(),
                     cooldown_tracker=CooldownTracker(),
                 )
@@ -188,6 +194,8 @@ def run_scenarios(
     return {
         "backend": embedder.backend_name,
         "is_fake": embedder.is_fake,
+        "llm_provider": active_llm_provider,
+        "llm_fallback_order": list(llm.fallback_order),
         "total": total_count,
         "passed": passed_count,
         "failed": total_count - passed_count,
@@ -199,11 +207,23 @@ def run_scenarios(
         "p95_ms": round(float(np.percentile(lat_arr, 95)), 3),
         "p99_ms": round(float(np.percentile(lat_arr, 99)), 3),
         "results": results,
+        "turn_views": turn_views,
     }
 
 
-def print_summary(summary: dict[str, Any]) -> None:
-    print(f"=== Scenario Suite Report (backend={summary['backend']}, is_fake={summary['is_fake']}) ===")
+def print_summary(summary: dict[str, Any], *, show_replies: bool = False) -> None:
+    print(
+        f"=== Scenario Suite Report (embedder={summary['backend']}, "
+        f"llm_provider={summary['llm_provider']}, "
+        f"fallback_order={','.join(summary['llm_fallback_order'])}, "
+        f"is_fake_embedder={summary['is_fake']}) ==="
+    )
+    if show_replies:
+        print("\n--- Turn Details & Generated Replies ---")
+        for view in summary["turn_views"]:
+            print(view)
+        print()
+
     for r in summary["results"]:
         mark = "PASS" if r["passed"] else "FAIL"
         print(f"  [{mark}] {r['id']:36s} ({r['category']}) -> {r['details']}")
@@ -221,13 +241,18 @@ def print_summary(summary: dict[str, Any]) -> None:
     )
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run SquadChat Agent Service scripted scenario suite")
     parser.add_argument("--file", type=Path, default=DEFAULT_SCENARIOS_PATH)
     parser.add_argument("--backend", choices=("auto", "onnx", "fake"), default="auto")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--show-replies",
+        action="store_true",
+        help="Print scenario id, message text, decision, and reply or (silent) to console stdout only",
+    )
+    args = parser.parse_args(argv)
     summary = run_scenarios(args.file, backend=args.backend)
-    print_summary(summary)
+    print_summary(summary, show_replies=args.show_replies)
     return 0
 
 
