@@ -6,7 +6,7 @@ Every assumption made during implementation is recorded here for review.
 
 1. **Root Folder Location**: All `agent-service` files live at `D:\SquadChat\Squad-Backend\Agent_WorkFlow\` inside `Squad-Backend` on branch `feat/agent-service`.
 2. **Naming Alignment**: All references to the old name "Synapse" are normalized to **SquadChat**.
-3. **Stdlib `logging` Collision Prevention**: `logging/shadow_log.py` will be placed inside `logging/` **without** `logging/__init__.py` so Python's stdlib `logging` module is never shadowed.
+3. **Stdlib `io` and `logging` Collision Prevention**: Python reserves built-in `io` and stdlib `logging`. `Agent_WorkFlow/io/*.py` and `Agent_WorkFlow/logging/shadow_log.py` are kept at their exact spec paths without shadowing stdlib, and loaded safely via `squad_loader.py` (`load_io`, `load_logging`) under `squad_io.*` / `squad_logging.*` namespaces.
 4. **Urgency Field Type in `decision_output.json`**: `urgency` uses constrained string enum `"low" | "medium" | "high" | "critical"`.
 5. **Strict Contract Invariants**:
    - `settings.max_agent_depth` is capped at `1` (`0..1`).

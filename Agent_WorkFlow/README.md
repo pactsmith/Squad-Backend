@@ -37,9 +37,9 @@ Copy `.env.example` to `.env` if running locally with overrides (`DRY_RUN=true` 
 - `agents/` — `base.py`, `techlead.py` (`tech-lead`), `qa.py` (`qa-agent`), `product.py` (`product-mgr`), `profiles/`, `prompts/`, `domains/` implemented
 - `tools/` — `registry.py`, `github_tool.py`, `mcp_client.py` (read-only offline stubs; destructive actions rejected)
 - `llm/` — `client.py` single adapter supporting `fake` (default), `ollama`, and OpenAI-compatible HTTP
-- `io/` — *(planned)* scenario replay source, Supabase listener, and `DRY_RUN`-safe writer
+- `io/` — `source.py`, `local_source.py`, `supabase_listener.py`, `supabase_writer.py` (`DRY_RUN=true` default, mock-tested)
 - `logging/` — *(planned)* local JSONL shadow decision logger (`shadow_log.py`)
 - `scripts/` — `export_models.py`, `download_models.sh` (exports/quantizes `intfloat/multilingual-e5-small` into gitignored `models/`)
 - `proposed_migrations/` — *(planned)* SQL DDL proposals for review (never auto-executed)
-- `tests/` — `test_contracts.py`, `test_rules.py`, `test_embeddings.py`, `test_calibration_data.py`, `test_policy.py`, `test_llm_client.py`, `test_agents.py` (`scenarios/` planned)
+- `tests/` — `test_contracts.py`, `test_rules.py`, `test_embeddings.py`, `test_calibration_data.py`, `test_policy.py`, `test_llm_client.py`, `test_agents.py`, `test_io.py` (`scenarios/` planned)
 - `docs/` — `ASSUMPTIONS.md` (`DESIGN.md` and `TUNING.md` planned)
