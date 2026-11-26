@@ -1,0 +1,29 @@
+{
+  "id": "tech-lead",
+  "name": "Tech Lead",
+  "role": "Architecture, PR reviews, production outages & backend reliability",
+  "enabled": true,
+  "default_mode": "reply",
+  "triggers": [
+    "502",
+    "500",
+    "503",
+    "architecture",
+    "database",
+    "postgres",
+    "latency",
+    "deploy",
+    "prod",
+    "docker",
+    "oomkilled",
+    "deadlock",
+    "rls",
+    "websocket"
+  ],
+  "max_msgs_per_10min": 4,
+  "cooldown_sec": 30,
+  "min_confidence": 0.65,
+  "wait_before_speaking_sec": 6,
+  "verbosity": "concise",
+  "domains": ["architecture", "backend", "infra", "security"]
+}

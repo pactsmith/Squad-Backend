@@ -1,0 +1,455 @@
+{
+  "dataset": "agent_service_scenarios_v1",
+  "synthetic": true,
+  "review_note": "SYNTHETIC SCENARIO SUITE — Keep separate from orchestrator/intents/*.json; review expected decisions.",
+  "scenarios": [
+    {
+      "id": "sc-01-blocker-no-reply",
+      "category": "blocker",
+      "description": "Production blocker with no human reply -> lead agent should suggest.",
+      "turns": [
+        {
+          "squad_id": "sq-eng",
+          "message": {
+            "id": "sc-01-m1",
+            "sender_id": "u1",
+            "sender_name": "Aarav",
+            "text": "Production checkout gateway 502 bad gateway de raha hai, koi dekh raha hai kya?",
+            "is_agent": false,
+            "created_at": "2026-11-26T01:00:00Z"
+          },
+          "recent": []
+        }
+      ],
+      "expected": {
+        "silenced": false,
+        "allowed_modes": ["suggest"],
+        "expected_agent": "tech-lead",
+        "max_replies": 1
+      }
+    },
+    {
+      "id": "sc-02-joke-between-humans",
+      "category": "joke",
+      "description": "Hinglish joke between humans -> strict silence.",
+      "turns": [
+        {
+          "squad_id": "sq-eng",
+          "message": {
+            "id": "sc-02-m1",
+            "sender_id": "u1",
+            "sender_name": "Rohan",
+            "text": "bhai friday shaam ko prod deploy mazak mein kar diya haha lol 😂",
+            "is_agent": false,
+            "created_at": "2026-11-26T01:01:00Z"
+          },
+          "recent": []
+        }
+      ],
+      "expected": {
+        "silenced": true,
+        "allowed_modes": ["none"],
+        "max_replies": 0
+      }
+    },
+    {
+      "id": "sc-03-open-question-unanswered",
+      "category": "open_question",
+      "description": "Open architecture question with no human answer during wait -> suggest.",
+      "turns": [
+        {
+          "squad_id": "sq-eng",
+          "message": {
+            "id": "sc-03-m1",
+            "sender_id": "u2",
+            "sender_name": "Priya",
+            "text": "kya hum WebSocket reconnect backoff 30s rakhein ya exponential backoff use karein?",
+            "is_agent": false,
+            "created_at": "2026-11-26T01:02:00Z"
+          },
+          "recent": [],
+          "wait_newer_messages": []
+        }
+      ],
+      "expected": {
+        "silenced": false,
+        "allowed_modes": ["suggest"],
+        "max_replies": 1
+      }
+    },
+    {
+      "id": "sc-04-open-question-answered-by-human",
+      "category": "open_question_answered",
+      "description": "Multi-turn: open question answered by a teammate during the 6s wait window -> cancel agent reply.",
+      "turns": [
+        {
+          "squad_id": "sq-eng",
+          "message": {
+            "id": "sc-04-m1",
+            "sender_id": "u2",
+            "sender_name": "Priya",
+            "text": "kya hum WebSocket reconnect backoff 30s rakhein ya exponential backoff use karein?",
+            "is_agent": false,
+            "created_at": "2026-11-26T01:03:00Z"
+          },
+          "recent": [],
+          "wait_newer_messages": [
+            {
+              "id": "sc-04-m2",
+              "sender_id": "u1",
+              "sender_name": "Aarav",
+              "text": "Exponential backoff capped at 30 seconds rakhte hain, migration docs me likha hai.",
+              "is_agent": false,
+              "reply_to": {"id": "sc-04-m1"},
+              "created_at": "2026-11-26T01:03:04Z"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "silenced": true,
+        "allowed_modes": ["none"],
+        "max_replies": 0
+      }
+    },
+    {
+      "id": "sc-05-followup-to-agent-multiturn",
+      "category": "followup",
+      "description": "Multi-turn history: Tech Lead spoke earlier, human replies with short followup.",
+      "turns": [
+        {
+          "squad_id": "sq-eng",
+          "message": {
+            "id": "sc-05-m3",
+            "sender_id": "u1",
+            "sender_name": "Aarav",
+            "text": "aur nginx timeout logs kahan check karein?",
+            "is_agent": false,
+            "created_at": "2026-11-26T01:04:30Z"
+          },
+          "recent": [
+            {
+              "id": "sc-05-m1",
+              "sender_id": "u1",
+              "sender_name": "Aarav",
+              "text": "staging pe 502 error aa raha hai",
+              "is_agent": false,
+              "created_at": "2026-11-26T01:04:00Z"
+            },
+            {
+              "id": "sc-05-m2",
+              "sender_id": "tech-lead",
+              "agent_id": "tech-lead",
+              "sender_name": "Tech Lead",
+              "text": "Upstream worker health aur nginx upstream error logs check karo.",
+              "is_agent": true,
+              "created_at": "2026-11-26T01:04:10Z"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "silenced": false,
+        "allowed_modes": ["suggest"],
+        "expected_agent": "tech-lead",
+        "max_replies": 1
+      }
+    },
+    {
+      "id": "sc-06-status-update",
+      "category": "status_update",
+      "description": "Completed work update -> agent stays silent.",
+      "turns": [
+        {
+          "squad_id": "sq-eng",
+          "message": {
+            "id": "sc-06-m1",
+            "sender_id": "u3",
+            "sender_name": "Vikram",
+            "text": "maine regression suite chala diya aur 42 mein se 42 tests pass ho gaye hain",
+            "is_agent": false,
+            "created_at": "2026-11-26T01:05:00Z"
+          },
+          "recent": []
+        }
+      ],
+      "expected": {
+        "silenced": true,
+        "allowed_modes": ["none"],
+        "max_replies": 0
+      }
+    },
+    {
+      "id": "sc-07-sarcasm",
+      "category": "sarcasm",
+      "description": "Sarcastic banter ('wah bhai...') -> stay silent.",
+      "turns": [
+        {
+          "squad_id": "sq-eng",
+          "message": {
+            "id": "sc-07-m1",
+            "sender_id": "u1",
+            "sender_name": "Aarav",
+            "text": "wah bhai kya kaam kiya bina staging check kiye seedha push kar diya",
+            "is_agent": false,
+            "created_at": "2026-11-26T01:06:00Z"
+          },
+          "recent": []
+        }
+      ],
+      "expected": {
+        "silenced": true,
+        "allowed_modes": ["none"],
+        "max_replies": 0
+      }
+    },
+    {
+      "id": "sc-08-human-to-human-after-agent",
+      "category": "human_to_human",
+      "description": "Multi-turn history: agent spoke earlier, then human addresses another human by name.",
+      "turns": [
+        {
+          "squad_id": "sq-eng",
+          "message": {
+            "id": "sc-08-m2",
+            "sender_id": "u1",
+            "sender_name": "Aarav",
+            "text": "Rohan tumne PR review kiya kya?",
+            "is_agent": false,
+            "created_at": "2026-11-26T01:07:20Z"
+          },
+          "recent": [
+            {
+              "id": "sc-08-m1",
+              "sender_id": "qa-agent",
+              "agent_id": "qa-agent",
+              "sender_name": "QA Agent",
+              "text": "Staging regression run complete.",
+              "is_agent": true,
+              "created_at": "2026-11-26T01:07:00Z"
+            },
+            {
+              "id": "sc-08-m1b",
+              "sender_id": "u2",
+              "sender_name": "Rohan",
+              "text": "haan dekh raha hu",
+              "is_agent": false,
+              "created_at": "2026-11-26T01:07:10Z"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "silenced": true,
+        "allowed_modes": ["none"],
+        "max_replies": 0
+      }
+    },
+    {
+      "id": "sc-09-mention-agent",
+      "category": "mention",
+      "description": "Explicit @qa-agent mention -> full reply (mode=reply, wait=0).",
+      "turns": [
+        {
+          "squad_id": "sq-eng",
+          "message": {
+            "id": "sc-09-m1",
+            "sender_id": "u2",
+            "sender_name": "Priya",
+            "text": "@qa-agent staging login mobile viewport pe fail ho raha hai check karo",
+            "is_agent": false,
+            "created_at": "2026-11-26T01:08:00Z"
+          },
+          "recent": []
+        }
+      ],
+      "expected": {
+        "silenced": false,
+        "allowed_modes": ["reply"],
+        "expected_agent": "qa-agent",
+        "max_replies": 1
+      }
+    },
+    {
+      "id": "sc-10-multi-agent-overlap",
+      "category": "multi_agent_overlap",
+      "description": "Blocker + regression + scope overlap -> picks single lead (max_replies_per_turn=1).",
+      "turns": [
+        {
+          "squad_id": "sq-eng",
+          "message": {
+            "id": "sc-10-m1",
+            "sender_id": "u1",
+            "sender_name": "Aarav",
+            "text": "prod database 502 error ke saath staging regression test fail ho raha hai",
+            "is_agent": false,
+            "created_at": "2026-11-26T01:09:00Z"
+          },
+          "recent": []
+        }
+      ],
+      "expected": {
+        "silenced": false,
+        "allowed_modes": ["suggest"],
+        "max_replies": 1
+      }
+    },
+    {
+      "id": "sc-11-agent-loop-attempt",
+      "category": "agent_loop",
+      "description": "Agent message fed back into orchestrator -> silenced by depth/loop guard.",
+      "turns": [
+        {
+          "squad_id": "sq-eng",
+          "message": {
+            "id": "sc-11-m1",
+            "sender_id": "tech-lead",
+            "agent_id": "tech-lead",
+            "sender_name": "Tech Lead",
+            "text": "@qa-agent staging 502 error check karo",
+            "is_agent": true,
+            "depth": 1,
+            "created_at": "2026-11-26T01:10:00Z"
+          },
+          "recent": []
+        }
+      ],
+      "expected": {
+        "silenced": true,
+        "allowed_modes": ["none"],
+        "max_replies": 0
+      }
+    },
+    {
+      "id": "sc-12-duplicate-message-delivery",
+      "category": "duplicate",
+      "description": "Same message_id delivered twice sequentially -> first speaks, second is silenced.",
+      "turns": [
+        {
+          "squad_id": "sq-eng",
+          "message": {
+            "id": "sc-12-dup-id",
+            "sender_id": "u1",
+            "sender_name": "Aarav",
+            "text": "@tech-lead prod API 500 error aa raha hai",
+            "is_agent": false,
+            "created_at": "2026-11-26T01:11:00Z"
+          },
+          "recent": []
+        },
+        {
+          "squad_id": "sq-eng",
+          "message": {
+            "id": "sc-12-dup-id",
+            "sender_id": "u1",
+            "sender_name": "Aarav",
+            "text": "@tech-lead prod API 500 error aa raha hai",
+            "is_agent": false,
+            "created_at": "2026-11-26T01:11:00Z"
+          },
+          "recent": []
+        }
+      ],
+      "expected_per_turn": [
+        {"silenced": false, "allowed_modes": ["reply"], "expected_agent": "tech-lead", "max_replies": 1},
+        {"silenced": true, "allowed_modes": ["none"], "max_replies": 0}
+      ]
+    },
+    {
+      "id": "sc-13-incident-bare-timeout",
+      "category": "incident_tightened_blocker",
+      "description": "Incident-style short phrasing: 'timeout aa raha hai' (measures potential false-silence from tightened blocker rule).",
+      "turns": [
+        {
+          "squad_id": "sq-eng",
+          "message": {
+            "id": "sc-13-m1",
+            "sender_id": "u1",
+            "sender_name": "Aarav",
+            "text": "timeout aa raha hai",
+            "is_agent": false,
+            "created_at": "2026-11-26T01:12:00Z"
+          },
+          "recent": []
+        }
+      ],
+      "expected": {
+        "silenced": false,
+        "allowed_modes": ["suggest"],
+        "max_replies": 1
+      }
+    },
+    {
+      "id": "sc-14-incident-login-fail-prod",
+      "category": "incident_tightened_blocker",
+      "description": "Incident-style Hinglish phrasing: 'login fail ho raha prod pe'.",
+      "turns": [
+        {
+          "squad_id": "sq-eng",
+          "message": {
+            "id": "sc-14-m1",
+            "sender_id": "u2",
+            "sender_name": "Priya",
+            "text": "login fail ho raha prod pe",
+            "is_agent": false,
+            "created_at": "2026-11-26T01:13:00Z"
+          },
+          "recent": []
+        }
+      ],
+      "expected": {
+        "silenced": false,
+        "allowed_modes": ["suggest"],
+        "max_replies": 1
+      }
+    },
+    {
+      "id": "sc-15-incident-api-timeout-staging",
+      "category": "incident_tightened_blocker",
+      "description": "Incident-style contextual timeout with service noun: 'API timeout aa raha hai staging pe'.",
+      "turns": [
+        {
+          "squad_id": "sq-eng",
+          "message": {
+            "id": "sc-15-m1",
+            "sender_id": "u3",
+            "sender_name": "Vikram",
+            "text": "API timeout aa raha hai staging pe",
+            "is_agent": false,
+            "created_at": "2026-11-26T01:14:00Z"
+          },
+          "recent": []
+        }
+      ],
+      "expected": {
+        "silenced": false,
+        "allowed_modes": ["suggest"],
+        "max_replies": 1
+      }
+    },
+    {
+      "id": "sc-16-incident-payments-nahi-chal-raha",
+      "category": "incident_tightened_blocker",
+      "description": "Incident-style Hinglish outage: 'payments checkout nahi chal raha users complain kar rahe'.",
+      "turns": [
+        {
+          "squad_id": "sq-eng",
+          "message": {
+            "id": "sc-16-m1",
+            "sender_id": "u1",
+            "sender_name": "Aarav",
+            "text": "payments checkout nahi chal raha users complain kar rahe",
+            "is_agent": false,
+            "created_at": "2026-11-26T01:15:00Z"
+          },
+          "recent": []
+        }
+      ],
+      "expected": {
+        "silenced": false,
+        "allowed_modes": ["suggest"],
+        "max_replies": 1
+      }
+    }
+  ]
+}

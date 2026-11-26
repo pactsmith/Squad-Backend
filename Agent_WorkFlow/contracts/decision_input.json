@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://squadchat.local/contracts/decision_input.json",
+  "title": "SquadChat Agent Decision Input",
+  "description": "Input payload passed to the turn-taking orchestrator for each incoming squad message.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["squad_id", "message", "recent", "agents", "settings"],
+  "properties": {
+    "squad_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique identifier of the SquadChat squad/channel."
+    },
+    "message": {
+      "$ref": "#/$defs/message"
+    },
+    "recent": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/message"
+      },
+      "description": "Recent chronological messages in the squad for context and human-answer detection."
+    },
+    "agents": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/agent_config"
+      },
+      "description": "Agents enabled or configured in the squad roster."
+    },
+    "settings": {
+      "$ref": "#/$defs/settings"
+    },
+    "trace_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "$defs": {
+    "reply_to_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "sender_id": { "type": "string" },
+        "sender_name": { "type": "string" },
+        "is_agent": { "type": "boolean" },
+        "agent_id": { "type": ["string", "null"] },
+        "text": { "type": ["string", "null"] }
+      }
+    },
+    "message": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "sender_id", "sender_name", "text", "created_at", "is_agent"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "squad_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sender_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sender_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role_title": {
+          "type": "string"
+        },
+        "text": {
+          "type": ["string", "null"]
+        },
+        "type": {
+          "type": "string",
+          "enum": ["message", "system", "call", "task"]
+        },
+        "is_agent": {
+          "type": "boolean"
+        },
+        "agent_id": {
+          "type": ["string", "null"]
+        },
+        "agent_type": {
+          "type": ["string", "null"]
+        },
+        "reply_to": {
+          "oneOf": [
+            { "$ref": "#/$defs/reply_to_ref" },
+            { "type": "null" }
+          ]
+        },
+        "mentions": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "reactions": {
+          "type": "object"
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Agent-to-agent chain depth (0 for human messages)."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "minLength": 1
+        }
+      }
+    },
+    "agent_config": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "role",
+        "enabled",
+        "default_mode",
+        "triggers",
+        "max_msgs_per_10min",
+        "min_confidence",
+        "wait_before_speaking_sec",
+        "verbosity"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "type": "string",
+          "minLength": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "default_mode": {
+          "type": "string",
+          "enum": ["none", "react", "suggest", "reply", "interrupt"]
+        },
+        "triggers": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "max_msgs_per_10min": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cooldown_sec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "min_confidence": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "wait_before_speaking_sec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "verbosity": {
+          "type": "string",
+          "enum": ["terse", "concise", "normal", "detailed"]
+        },
+        "domains": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["silence_by_default", "max_agent_depth", "wait_before_speaking_sec"],
+      "properties": {
+        "silence_by_default": {
+          "type": "boolean"
+        },
+        "max_agent_depth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "wait_before_speaking_sec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "quiet_hours": {
+          "type": "boolean"
+        },
+        "allow_member_agent_invoking": {
+          "type": "boolean"
+        },
+        "max_replies_per_turn": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "language_hint": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

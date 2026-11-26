@@ -1,0 +1,28 @@
+# Python virtual environments & bytecode
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Testing & caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local secrets & runtime state (NEVER commit .env)
+.env
+.env.local
+*.lock
+.agent_service.lock
+
+# Models, embeddings caches, shadow logs, and QA scratch (Rule 5 & Step 8)
+models/
+*.onnx
+*.onnx.data
+*.npy
+*.npz
+*.jsonl
+shadow_logs/
+eval_scratch/

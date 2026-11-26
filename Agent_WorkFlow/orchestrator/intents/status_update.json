@@ -1,0 +1,23 @@
+{
+  "intent": "status_update",
+  "synthetic": true,
+  "review_note": "SYNTHETIC STARTER SET — Human review required before production tuning.",
+  "examples": [
+    "maine auth PR raise kar diya hai review ke liye ready hai",
+    "login screen ka UI fix merge ho gaya aur staging pe deploy ho chuka hai",
+    "aaj subah saare regression tests run kar liye 42 mein se 42 pass hain",
+    "database backup complete ho gaya hai aur checksum verify kar liya",
+    "dashboard latency optimize karne ke baad p95 120ms aa rahi hai",
+    "API rate limiter wala ticket complete karke QA column mein move kar diya",
+    "onboarding copy update kar di hai aur screenshots attach kar diye hain",
+    "staging environment restart kar diya ab health check green aa raha hai",
+    "pushed the schema migration branch and verified rollback locally",
+    "completed smoke testing on mobile viewport and closed the bug ticket",
+    "updated the API documentation with the new pagination parameters",
+    "finished reviewing the security checklist for this week's release",
+    "restarted the background worker queue and cleared all stale jobs",
+    "deployed hotfix v1.4.2 to staging, monitoring error rates now",
+    "daily standup update: finished webhook validation, starting unit tests next",
+    "archived old demo flags and cleaned up unused config keys"
+  ]
+}

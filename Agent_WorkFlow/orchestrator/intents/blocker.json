@@ -1,0 +1,24 @@
+{
+  "intent": "blocker",
+  "synthetic": true,
+  "review_note": "SYNTHETIC STARTER SET — Human review required before production tuning.",
+  "examples": [
+    "staging server 502 bad gateway de raha hai koi bhi login nahi kar pa raha",
+    "prod database connection pool exhaust ho gaya hai requests timeout ho rahi hain",
+    "CI pipeline auth test mein fail ho rahi hai merge blocked hai",
+    "payment webhook 500 error throw kar raha hai checkout ruka hua hai",
+    "docker build fail ho raha hai missing dependency ke wajah se",
+    "CORS error aa raha hai frontend se backend API call block ho rahi hai",
+    "migration script constraint violation de rahi hai deploy ruk gaya",
+    "Redis cache down hone ki wajah se session expire ho rahe hain",
+    "production API latency 8 seconds pahunch gayi hai users complain kar rahe hain",
+    "SSL certificate expire ho gaya hai staging domain open nahi ho raha",
+    "OAuth callback redirect loop mein phas gaya hai sign in broken hai",
+    "memory leak ki wajah se worker container baar baar crash ho raha hai",
+    "build fails on main branch after the latest merge and nobody can deploy",
+    "checkout service is returning 503 errors for all live users right now",
+    "database deadlock is blocking order creation in production",
+    "rate limiter is rejecting valid authenticated mobile requests",
+    "blocked on missing environment secret in staging deployment"
+  ]
+}

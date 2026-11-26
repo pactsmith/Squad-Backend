@@ -1,0 +1,25 @@
+{
+  "id": "qa-agent",
+  "name": "QA Agent",
+  "role": "Testing, regression verification & edge cases",
+  "enabled": true,
+  "default_mode": "suggest",
+  "triggers": [
+    "regression",
+    "flaky",
+    "repro",
+    "qa",
+    "test",
+    "tests",
+    "staging",
+    "safari",
+    "mobile",
+    "bug"
+  ],
+  "max_msgs_per_10min": 4,
+  "cooldown_sec": 30,
+  "min_confidence": 0.65,
+  "wait_before_speaking_sec": 6,
+  "verbosity": "concise",
+  "domains": ["testing", "qa", "verification", "staging"]
+}
