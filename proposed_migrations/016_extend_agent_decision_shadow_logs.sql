@@ -1,0 +1,129 @@
+-- ============================================================================
+-- Proposed Migration 016: Extend Agent Decision Shadow Logs (012)
+-- STATUS: PROPOSED ONLY — DO NOT AUTO-EXECUTE AGAINST LIVE SUPABASE.
+--
+-- Purpose:
+--   Reviews and extends existing proposed migration 012
+--   (Agent_WorkFlow/proposed_migrations/012_create_agent_shadow_logs.sql)
+--   without duplicating or editing 012:
+--     - Links shadow logs to agent_runs(id) and messages(id)
+--     - Adds rule_hit, confidence, urgency, trace_id, and retention expires_at
+--     - Constrains agent_id to known agent roster
+--     - Revokes anon/PUBLIC grants and scopes SELECT to squad members
+--
+-- Dependencies:
+--   - 012_create_agent_shadow_logs.sql, public.messages (002),
+--     public.is_squad_member (013), public.agent_runs (015)
+--
+-- Retention Policy Note:
+--   - Default expires_at = created_at + 90 days. Only SHA-256 text_hash is
+--     stored (no raw message text). Schedule periodic batched deletes
+--     (e.g. pg_cron or backend worker):
+--       DELETE FROM public.agent_decision_shadow_logs WHERE expires_at < now();
+--
+-- Risks:
+--   - Adding fk_agent_shadow_logs_message_id will fail if pre-existing rows in
+--     agent_decision_shadow_logs reference deleted/non-existent message_ids.
+--   - Replaces 012's USING (false) SELECT policy with squad-member SELECT; if
+--     shadow logs should stay admin-only or service-role-only, change
+--     is_squad_member(squad_id) to is_squad_admin(squad_id) or USING (false).
+--
+-- Rollback SQL:
+--   BEGIN;
+--   DROP POLICY IF EXISTS "Squad members can read agent shadow logs" ON public.agent_decision_shadow_logs;
+--   CREATE POLICY "Deny direct client reads on agent shadow logs"
+--       ON public.agent_decision_shadow_logs FOR SELECT USING (false);
+--   DROP INDEX IF EXISTS public.idx_agent_shadow_logs_expires_at;
+--   DROP INDEX IF EXISTS public.idx_agent_shadow_logs_run_id;
+--   ALTER TABLE public.agent_decision_shadow_logs
+--       DROP CONSTRAINT IF EXISTS fk_agent_shadow_logs_message_id,
+--       DROP CONSTRAINT IF EXISTS chk_agent_shadow_logs_agent_id,
+--       DROP CONSTRAINT IF EXISTS chk_agent_shadow_logs_confidence,
+--       DROP CONSTRAINT IF EXISTS chk_agent_shadow_logs_urgency,
+--       DROP COLUMN IF EXISTS expires_at,
+--       DROP COLUMN IF EXISTS trace_id,
+--       DROP COLUMN IF EXISTS urgency,
+--       DROP COLUMN IF EXISTS confidence,
+--       DROP COLUMN IF EXISTS rule_hit,
+--       DROP COLUMN IF EXISTS run_id;
+--   COMMIT;
+-- ============================================================================
+
+BEGIN;
+
+ALTER TABLE public.agent_decision_shadow_logs
+    ADD COLUMN IF NOT EXISTS run_id UUID REFERENCES public.agent_runs(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS rule_hit TEXT,
+    ADD COLUMN IF NOT EXISTS confidence DOUBLE PRECISION,
+    ADD COLUMN IF NOT EXISTS urgency TEXT,
+    ADD COLUMN IF NOT EXISTS trace_id TEXT,
+    ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ NOT NULL DEFAULT (timezone('utc'::text, now()) + interval '90 days');
+
+-- Idempotent constraints
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'fk_agent_shadow_logs_message_id'
+          AND conrelid = 'public.agent_decision_shadow_logs'::regclass
+    ) THEN
+        ALTER TABLE public.agent_decision_shadow_logs
+            ADD CONSTRAINT fk_agent_shadow_logs_message_id
+            FOREIGN KEY (message_id) REFERENCES public.messages(id) ON DELETE CASCADE;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'chk_agent_shadow_logs_agent_id'
+          AND conrelid = 'public.agent_decision_shadow_logs'::regclass
+    ) THEN
+        ALTER TABLE public.agent_decision_shadow_logs
+            ADD CONSTRAINT chk_agent_shadow_logs_agent_id
+            CHECK (agent_id IS NULL OR agent_id IN ('tech-lead', 'qa-agent', 'product-mgr'));
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'chk_agent_shadow_logs_confidence'
+          AND conrelid = 'public.agent_decision_shadow_logs'::regclass
+    ) THEN
+        ALTER TABLE public.agent_decision_shadow_logs
+            ADD CONSTRAINT chk_agent_shadow_logs_confidence
+            CHECK (confidence IS NULL OR (confidence >= 0.0 AND confidence <= 1.0));
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'chk_agent_shadow_logs_urgency'
+          AND conrelid = 'public.agent_decision_shadow_logs'::regclass
+    ) THEN
+        ALTER TABLE public.agent_decision_shadow_logs
+            ADD CONSTRAINT chk_agent_shadow_logs_urgency
+            CHECK (urgency IS NULL OR urgency IN ('low', 'medium', 'high', 'critical'));
+    END IF;
+END $$;
+
+-- Indexes for new FK and retention purge
+CREATE INDEX IF NOT EXISTS idx_agent_shadow_logs_run_id
+    ON public.agent_decision_shadow_logs (run_id);
+
+CREATE INDEX IF NOT EXISTS idx_agent_shadow_logs_expires_at
+    ON public.agent_decision_shadow_logs (expires_at);
+
+-- Least-privilege grants
+REVOKE ALL ON public.agent_decision_shadow_logs FROM PUBLIC, anon;
+GRANT SELECT ON public.agent_decision_shadow_logs TO authenticated;
+GRANT ALL ON public.agent_decision_shadow_logs TO service_role;
+
+-- Row Level Security
+ALTER TABLE public.agent_decision_shadow_logs ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Deny direct client reads on agent shadow logs" ON public.agent_decision_shadow_logs;
+DROP POLICY IF EXISTS "Squad members can read agent shadow logs" ON public.agent_decision_shadow_logs;
+CREATE POLICY "Squad members can read agent shadow logs"
+    ON public.agent_decision_shadow_logs
+    FOR SELECT
+    TO authenticated
+    USING ((select public.is_squad_member(squad_id)));
+
+COMMIT;
