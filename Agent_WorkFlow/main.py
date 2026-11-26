@@ -461,6 +461,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 recent_history_limit=recent_limit,
                 start_from_now=not args.from_start,
                 fetch_recent_from_db=True,
+                load_settings_from_db=True,
             )
             pipeline = AgentServicePipeline(shadow_logger=shadow, writer=writer)
             summary = run_live_loop(

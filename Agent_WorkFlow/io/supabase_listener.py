@@ -53,6 +53,50 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def is_missing_relation_error(exc: httpx.HTTPStatusError) -> bool:
+    """Return True when PostgREST reports that a requested table does not exist yet."""
+    resp = exc.response
+    if resp is None or resp.status_code not in (400, 404):
+        return False
+    body = (resp.text or "").lower()
+    return (
+        "pgrst205" in body
+        or "42p01" in body
+        or "does not exist" in body
+        or "could not find the table" in body
+    )
+
+
+def apply_squad_agent_settings(
+    base_agents: Sequence[Mapping[str, Any]],
+    settings_rows: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Apply squad_agent_settings rows onto default agent profile configs."""
+    by_agent = {str(r["agent_id"]): r for r in settings_rows if r.get("agent_id")}
+    resolved: list[dict[str, Any]] = []
+    for agent in base_agents:
+        cfg = dict(agent)
+        row = by_agent.get(str(cfg.get("id", "")))
+        if row is not None:
+            chattiness = str(row.get("chattiness") or "balanced").strip().lower()
+            enabled = bool(row.get("enabled", True))
+            if not enabled or chattiness == "silent":
+                cfg["enabled"] = False
+            else:
+                cfg["enabled"] = True
+                if chattiness == "proactive":
+                    cfg["min_confidence"] = round(max(0.50, float(cfg.get("min_confidence", 0.65)) - 0.08), 4)
+                    cfg["wait_before_speaking_sec"] = min(float(cfg.get("wait_before_speaking_sec", 6.0)), 3.0)
+                if row.get("wait_before_speaking_sec") is not None:
+                    cfg["wait_before_speaking_sec"] = float(row["wait_before_speaking_sec"])
+                if row.get("max_msgs_per_10min") is not None:
+                    cfg["max_msgs_per_10min"] = int(row["max_msgs_per_10min"])
+                if row.get("cooldown_sec") is not None:
+                    cfg["cooldown_sec"] = float(row["cooldown_sec"])
+        resolved.append(cfg)
+    return resolved
+
+
 def normalize_supabase_message_row(row: Mapping[str, Any]) -> dict[str, Any]:
     """Map a real public.messages row (migrations 002 + 009) into decision_input message shape."""
     is_agent = bool(row.get("is_agent", False))
@@ -107,6 +151,7 @@ class SupabaseListener(MessageSource):
         recent_history_limit: int | None = None,
         start_from_now: bool = False,
         fetch_recent_from_db: bool = False,
+        load_settings_from_db: bool = False,
         timeout_sec: float = 10.0,
         http_transport: httpx.BaseTransport | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
@@ -136,6 +181,9 @@ class SupabaseListener(MessageSource):
             else thresholds.recent_history_limit
         )
         self.fetch_recent_from_db = bool(fetch_recent_from_db)
+        self.load_settings_from_db = bool(load_settings_from_db)
+        self._settings_table_missing = False
+        self._settings_missing_logged = False
         self.timeout_sec = timeout_sec
         self._transport = http_transport
         self._sleep = sleep_fn
@@ -214,6 +262,25 @@ class SupabaseListener(MessageSource):
         normalized.reverse()
         return normalized[-target_limit:]
 
+    def fetch_squad_agent_settings(self, squad_id: str) -> list[dict[str, Any]]:
+        """Fetch per-squad agent settings; fall back cleanly (log once) if table is absent."""
+        if self._settings_table_missing:
+            return []
+        params: dict[str, str] = {
+            "select": "squad_id,agent_id,enabled,chattiness,wait_before_speaking_sec,max_msgs_per_10min,cooldown_sec",
+            "squad_id": f"eq.{squad_id}",
+        }
+        try:
+            return self._http_get("squad_agent_settings", params)
+        except httpx.HTTPStatusError as exc:
+            if is_missing_relation_error(exc):
+                self._settings_table_missing = True
+                if not self._settings_missing_logged:
+                    logger.warning("squad_agent_settings table missing; falling back to default agent profiles")
+                    self._settings_missing_logged = True
+                return []
+            raise
+
     def fetch_messages_after(
         self,
         squad_id: str,
@@ -254,6 +321,7 @@ class SupabaseListener(MessageSource):
 
         turns: list[dict[str, Any]] = []
         per_squad_recent_cache: dict[str, list[dict[str, Any]]] = {}
+        per_squad_agents_cache: dict[str, list[dict[str, Any]]] = {}
 
         for idx, msg in enumerate(normalized):
             # Advance cursor past agent messages above, but never re-trigger pipeline on agent replies
@@ -275,12 +343,20 @@ class SupabaseListener(MessageSource):
                 recent = list(per_squad_recent_cache[msg_squad_id])
                 per_squad_recent_cache[msg_squad_id].append(msg)
 
+            if self.load_settings_from_db:
+                if msg_squad_id not in per_squad_agents_cache:
+                    settings_rows = self.fetch_squad_agent_settings(msg_squad_id)
+                    per_squad_agents_cache[msg_squad_id] = apply_squad_agent_settings(self.agents, settings_rows)
+                turn_agents = [dict(a) for a in per_squad_agents_cache[msg_squad_id]]
+            else:
+                turn_agents = [dict(a) for a in self.agents]
+
             turns.append(
                 {
                     "squad_id": msg_squad_id,
                     "message": msg,
                     "recent": recent,
-                    "agents": [dict(a) for a in self.agents],
+                    "agents": turn_agents,
                     "settings": dict(self.settings),
                 }
             )
