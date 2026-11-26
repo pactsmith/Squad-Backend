@@ -35,7 +35,7 @@ These migrations have **not been executed** on any database. They are design art
 ## Execution Order
 
 ```
-013 → 012 → 014 → 015 → 016 → 017 → 018 → 019 → 020
+012 → 013 → 014 → 015 → 016 → 017 → 018 → 019 → 020
 ```
 
 **013 must be first** because all RLS policies on tables 014–020 call `is_squad_member()` or `is_squad_admin()` defined in 013. Apply 012 (shadow log baseline) before 016 (which extends it).
