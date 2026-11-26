@@ -75,6 +75,7 @@ class SupabaseListener(MessageSource):
         service_key: str | None = None,
         agents: Sequence[dict[str, Any]] | None = None,
         settings: Mapping[str, Any] | None = None,
+        poll_interval_sec: float | None = None,
         timeout_sec: float = 10.0,
         http_transport: httpx.BaseTransport | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
@@ -84,6 +85,11 @@ class SupabaseListener(MessageSource):
         self.service_key = service_key if service_key is not None else os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
         self.agents = list(agents) if agents is not None else default_agent_configs()
         self.settings = dict(settings) if settings is not None else default_settings()
+        self.poll_interval_sec = (
+            float(poll_interval_sec)
+            if poll_interval_sec is not None
+            else float(os.getenv("POLL_INTERVAL_SEC", "2.0"))
+        )
         self.timeout_sec = timeout_sec
         self._transport = http_transport
         self._sleep = sleep_fn
