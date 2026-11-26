@@ -34,6 +34,7 @@ SupabaseListener = _listener_mod.SupabaseListener
 parse_squad_ids = _listener_mod.parse_squad_ids
 _writer_mod = load_io("supabase_writer")
 SupabaseWriter = _writer_mod.SupabaseWriter
+WriteRefusedError = _writer_mod.WriteRefusedError
 ShadowLogger = load_logging("shadow_log").ShadowLogger
 
 logger = logging.getLogger("squadchat.main")
@@ -178,6 +179,9 @@ class AgentServicePipeline:
 
         agent_cfgs = {a["id"]: a for a in payload.get("agents", []) if a.get("enabled", True)}
         replies: list[dict[str, Any]] = []
+        active_provider = self.llm_client.fallback_order[0]
+        last_run_id: str | None = None
+        can_write_runs = write_to_io and self.writer is not None and hasattr(self.writer, "create_agent_run")
 
         decisions = list(policy_out["decisions"])
         for dec in decisions:
@@ -189,11 +193,52 @@ class AgentServicePipeline:
             if runner is None:
                 continue
 
-            resp = runner.respond(payload["message"], payload.get("recent", ()), dec)
+            run_id: str | None = None
+            attempt_started = time.perf_counter()
+            if can_write_runs:
+                run_res = self.writer.create_agent_run(
+                    squad_id=payload["squad_id"],
+                    trigger_message_id=payload["message"]["id"],
+                    agent_id=aid,
+                    mode=dec["mode"],
+                    status="queued",
+                    reason_code=dec.get("reason"),
+                    llm_provider=active_provider,
+                )
+                run_id = run_res.record_id
+                last_run_id = run_id
+                self.writer.update_agent_run(run_id, status="thinking")
+
+            try:
+                resp = runner.respond(payload["message"], payload.get("recent", ()), dec)
+            except Exception as exc:
+                if can_write_runs and run_id is not None:
+                    attempt_ms = round((time.perf_counter() - attempt_started) * 1000.0, 3)
+                    self.writer.update_agent_run(
+                        run_id,
+                        status="failed",
+                        error_code=type(exc).__name__,
+                        latency_ms=attempt_ms,
+                    )
+                raise
+
+            meta = getattr(self.llm_client, "last_call_meta", None)
+            used_provider = meta.provider_used if meta is not None else active_provider
+            attempt_ms = round((time.perf_counter() - attempt_started) * 1000.0, 3)
+
             if resp.passed:
                 dec["mode"] = "none"
                 dec["reason"] = f"{dec['reason']}; agent_passed"
                 dec["is_lead"] = False
+                if can_write_runs and run_id is not None:
+                    self.writer.update_agent_run(
+                        run_id,
+                        status="silenced",
+                        mode="none",
+                        reason_code=dec["reason"],
+                        latency_ms=attempt_ms,
+                        llm_provider=used_provider,
+                    )
                 continue
 
             reply_item = {
@@ -207,15 +252,36 @@ class AgentServicePipeline:
             replies.append(reply_item)
 
             if write_to_io and self.writer is not None:
-                self.writer.write_reply(
-                    squad_id=payload["squad_id"],
-                    agent_id=resp.agent_id,
-                    agent_name=runner.display_name,
-                    agent_role=str(runner.profile.get("role", runner.display_name)),
-                    agent_type=resp.mode,
-                    text=resp.text,
-                    trigger_message=payload["message"],
-                )
+                try:
+                    write_res = self.writer.write_reply(
+                        squad_id=payload["squad_id"],
+                        agent_id=resp.agent_id,
+                        agent_name=runner.display_name,
+                        agent_role=str(runner.profile.get("role", runner.display_name)),
+                        agent_type=resp.mode,
+                        text=resp.text,
+                        trigger_message=payload["message"],
+                    )
+                except Exception as exc:
+                    if can_write_runs and run_id is not None:
+                        self.writer.update_agent_run(
+                            run_id,
+                            status="failed",
+                            error_code=type(exc).__name__,
+                            latency_ms=round((time.perf_counter() - attempt_started) * 1000.0, 3),
+                            llm_provider=used_provider,
+                        )
+                    raise
+                if can_write_runs and run_id is not None:
+                    self.writer.update_agent_run(
+                        run_id,
+                        status="replied",
+                        mode=resp.mode,
+                        reason_code=dec.get("reason"),
+                        latency_ms=round((time.perf_counter() - attempt_started) * 1000.0, 3),
+                        llm_provider=used_provider,
+                        reply_message_id=write_res.message_id,
+                    )
 
         total_ms = round((time.perf_counter() - started) * 1000.0, 3)
         output: dict[str, Any] = {
@@ -231,23 +297,69 @@ class AgentServicePipeline:
 
         validate_decision_output(output)
 
+        lead = next((d for d in decisions if d.get("is_lead") and d["mode"] != "none"), None)
+        primary = lead or (decisions[0] if decisions else None)
+        shadow_intent = primary.get("intent") if primary else "unknown"
+        shadow_scores = {
+            "confidence": primary.get("confidence", 0.0) if primary else 0.0,
+            "decisions_count": len(decisions),
+            "replies_count": len(replies),
+        }
+        shadow_mode = primary.get("mode", "none") if primary else "none"
+        shadow_agent = primary.get("agent") if lead else None
+        shadow_reason = primary.get("reason", "silenced") if primary else "no_agents"
+
+        # Record a silenced/cancelled agent_runs row when policy silenced all agents in live/IO mode
+        if can_write_runs and last_run_id is None and primary is not None and primary.get("agent"):
+            terminal_status = "cancelled" if primary.get("rule_hit") == "human_answered_during_wait" else "silenced"
+            run_res = self.writer.create_agent_run(
+                squad_id=payload["squad_id"],
+                trigger_message_id=payload["message"]["id"],
+                agent_id=str(primary["agent"]),
+                mode="none",
+                status="queued",
+                reason_code=shadow_reason,
+                llm_provider="none",
+            )
+            last_run_id = run_res.record_id
+            self.writer.update_agent_run(
+                last_run_id,
+                status=terminal_status,
+                mode="none",
+                reason_code=shadow_reason,
+                latency_ms=total_ms,
+                llm_provider="none",
+            )
+
         if self.shadow_logger is not None:
-            lead = next((d for d in decisions if d.get("is_lead") and d["mode"] != "none"), None)
-            primary = lead or (decisions[0] if decisions else None)
             self.shadow_logger.log_decision(
                 message_id=payload["message"]["id"],
                 squad_id=payload["squad_id"],
                 message_text=payload["message"].get("text"),
-                intent=primary.get("intent") if primary else "unknown",
-                scores={
-                    "confidence": primary.get("confidence", 0.0) if primary else 0.0,
-                    "decisions_count": len(decisions),
-                    "replies_count": len(replies),
-                },
-                chosen_mode=primary.get("mode", "none") if primary else "none",
-                agent=primary.get("agent") if lead else None,
-                reason=primary.get("reason", "silenced") if primary else "no_agents",
+                intent=shadow_intent,
+                scores=shadow_scores,
+                chosen_mode=shadow_mode,
+                agent=shadow_agent,
+                reason=shadow_reason,
                 latency_ms=total_ms,
+            )
+
+        if write_to_io and self.writer is not None and hasattr(self.writer, "write_shadow_log"):
+            self.writer.write_shadow_log(
+                message_id=payload["message"]["id"],
+                squad_id=payload["squad_id"],
+                message_text=payload["message"].get("text"),
+                intent=shadow_intent,
+                scores=shadow_scores,
+                chosen_mode=shadow_mode,
+                agent_id=shadow_agent,
+                reason=shadow_reason,
+                latency_ms=total_ms,
+                run_id=last_run_id,
+                rule_hit=primary.get("rule_hit") if primary else None,
+                confidence=primary.get("confidence") if primary else None,
+                urgency=primary.get("urgency") if primary else None,
+                trace_id=payload.get("trace_id"),
             )
 
         return output
@@ -332,6 +444,7 @@ def run_live_loop(
     processed_turns = 0
     replies_sent = 0
     silenced_turns = 0
+    errors = 0
 
     try:
         while max_polls is None or polls < max_polls:
@@ -340,15 +453,28 @@ def run_live_loop(
             for turn in turns:
                 msg = turn["message"]
                 trigger_created_at = str(msg["created_at"])
-                res = pipeline.process_turn(
-                    turn,
-                    write_to_io=True,
-                    fetch_newer_messages=lambda sid, _mid, ts=trigger_created_at: listener.fetch_messages_after(
-                        sid,
-                        after_created_at=ts,
-                    ),
-                    wait_sleep_fn=wait_sleep_fn,
-                )
+                try:
+                    res = pipeline.process_turn(
+                        turn,
+                        write_to_io=True,
+                        fetch_newer_messages=lambda sid, _mid, ts=trigger_created_at: listener.fetch_messages_after(
+                            sid,
+                            after_created_at=ts,
+                        ),
+                        wait_sleep_fn=wait_sleep_fn,
+                    )
+                except (WriteRefusedError, ProductionRefBlockedError):
+                    raise
+                except Exception as exc:
+                    errors += 1
+                    logger.warning(
+                        "live_turn_failed squad_id=%s message_id=%s err=%s",
+                        turn["squad_id"],
+                        msg["id"],
+                        type(exc).__name__,
+                    )
+                    continue
+
                 processed_turns += 1
                 if res["silenced"]:
                     silenced_turns += 1
@@ -369,6 +495,7 @@ def run_live_loop(
         "turns": processed_turns,
         "replies": replies_sent,
         "silenced": silenced_turns,
+        "errors": errors,
     }
 
 
