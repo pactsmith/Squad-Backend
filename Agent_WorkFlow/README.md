@@ -57,6 +57,14 @@ Evaluate a single `decision_input.json` turn via stdin:
 type tests\scenarios\sample_input.json | .\.venv\Scripts\python.exe main.py --eval-json
 ```
 
+Run the opt-in local worker once against a fixture:
+
+```powershell
+.\.venv\Scripts\python.exe worker.py --run-local
+```
+
+Without `--run-local`, the worker is disabled. This local entrypoint uses `FakeEmbedder`, the fake LLM provider, and an explicitly dry-run `SupabaseWriter`; it reads only the local fixture and makes no Supabase connection. A local JSON fixture can be selected with `--fixture <path>`.
+
 ---
 
 ## 3. Running With Local Ollama
