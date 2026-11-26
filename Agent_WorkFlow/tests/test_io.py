@@ -223,3 +223,38 @@ def test_build_message_row_has_no_invented_columns() -> None:
         trigger_message={"id": "msg-5", "sender_id": "u2", "sender_name": "Rohan"},
     )
     assert set(row.keys()) == REAL_MESSAGES_COLUMNS
+
+
+def test_local_scenario_source_flattens_scenarios_v1_and_main_replay_succeeds(tmp_path: Path) -> None:
+    from main import main
+
+    scenarios_file = Path(__file__).resolve().parent / "scenarios" / "scenarios_v1.json"
+    source = LocalScenarioSource(scenarios_file)
+    records = source.fetch_turn_records()
+    turns = source.fetch_turns()
+
+    # scenarios_v1.json has 16 scenarios with sc-12 having 2 turns -> 17 total turns
+    assert len(records) == 17
+    assert len(turns) == 17
+    assert records[0].scenario_id == "sc-01-blocker-no-reply"
+    assert records[0].expected is not None and records[0].expected["silenced"] is False
+    assert records[-1].scenario_id == "sc-16-incident-payments-nahi-chal-raha"
+
+    for turn in turns:
+        validate_decision_input(turn)
+
+    shadow_file = tmp_path / "replay_shadow.jsonl"
+    lock_file = tmp_path / "replay.lock"
+    rc = main(
+        [
+            "--replay",
+            str(scenarios_file),
+            "--shadow-log",
+            str(shadow_file),
+            "--lock-file",
+            str(lock_file),
+        ]
+    )
+    assert rc == 0
+    lines = [json.loads(line) for line in shadow_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(lines) == 17
