@@ -76,26 +76,35 @@ type tests\scenarios\sample_input.json | .\.venv\Scripts\python.exe main.py --ev
 
 ---
 
-## 4. Enabling Supabase IO (DRY_RUN First)
+## 4. Running Live Against a Supabase TEST Project
 
-`SupabaseWriter` enforces two safety gates and writes **nothing** by default:
+`SupabaseWriter` enforces two safety gates and writes **nothing** by default, and `--live` refuses to start if `SUPABASE_URL` matches any host/ref in `PRODUCTION_PROJECT_REFS`:
 
-1. **Dry-Run First (recommended verification)**:
-   Set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and keep:
-   ```dotenv
-   DRY_RUN=true
-   ALLOW_SUPABASE_WRITE=false
-   POLL_INTERVAL_SEC=2.0
+1. **Dry-Run Live Listener First (recommended verification)**:
+   Set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `PRODUCTION_PROJECT_REFS` (comma-separated production refs/hosts to block) in `.env` or your shell, keeping writes off:
+   ```powershell
+   $env:DRY_RUN = "true"
+   $env:ALLOW_SUPABASE_WRITE = "false"
+   $env:PRODUCTION_PROJECT_REFS = "outbmonhyuxstqgcgnix"
+   .\.venv\Scripts\python.exe main.py --live --show-replies
    ```
-   `SupabaseWriter.write_reply()` logs the deterministic `messages.id` (`agent-<agent_id>-<trigger_id>`) without touching the database.
-2. **Explicit Live Write Opt-In**:
-   Only when ready for live inserts against `public.messages` (matching migrations `002`, `009`, `011`), explicitly set **both**:
-   ```dotenv
-   DRY_RUN=false
-   ALLOW_SUPABASE_WRITE=true
-   ```
+   - Starts polling from **now** (pass `--from-start` to read older messages).
+   - Filter specific squads with `--squad-ids sq-1,sq-2` or `SQUAD_IDS=sq-1,sq-2`.
+   - Builds per-squad `recent` context from the last `RECENT_HISTORY_LIMIT` (default `15`, or `--recent-limit 15`) messages.
+   - Loads `squad_agent_settings` if present, falling back to profile defaults (logged once) if missing.
+   - Skips `is_agent=true` rows and releases `.agent_service.lock` cleanly on `Ctrl+C`.
 
-*(Any schema proposals live in `proposed_migrations/` for manual review and are never executed automatically.)*
+2. **Explicit Live Write Opt-In (TEST Project Only)**:
+   Only when ready for live inserts into `public.messages` (and `agent_runs` / `agent_decision_shadow_logs` when applied), explicitly set **both**:
+   ```powershell
+   $env:DRY_RUN = "false"
+   $env:ALLOW_SUPABASE_WRITE = "true"
+   $env:PRODUCTION_PROJECT_REFS = "outbmonhyuxstqgcgnix"
+   .\.venv\Scripts\python.exe main.py --live --show-replies
+   ```
+   `SupabaseWriter.write_reply()` sets `is_agent=true`, `agent_id`, `agent_type`, `sender_name`, and deterministic `id` (`agent-<agent_id>-<trigger_id>`) for idempotency.
+
+*(Any schema proposals live in `../proposed_migrations/` and `proposed_migrations/` for manual review and are never executed automatically.)*
 
 ---
 
