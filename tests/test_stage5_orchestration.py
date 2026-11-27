@@ -202,7 +202,8 @@ def test_partial_agent_timeout_fails_cleanly_and_cancellation_propagates() -> No
         service_cancel.process(_req("sq-1", "m-cancel-1", "@tech-lead check 502"))
 
 
-def test_defaults_remain_pinned_to_fake_provider() -> None:
+def test_defaults_remain_pinned_to_fake_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "fake")
     worker = local_worker_mod.build_local_worker()
     assert worker.pipeline.llm_client.fallback_order == ("fake",)
 

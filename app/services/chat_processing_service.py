@@ -568,13 +568,18 @@ def build_default_chat_processing_service(
     squads_repository: Any | None = None,
     messages_repository: Any | None = None,
     llm_client: Any | None = None,
+    embedder: Any | None = None,
+    shadow_logger: Any | None = None,
 ) -> ChatProcessingService:
-    """Construct ChatProcessingService wired to repositories and fake-safe AgentServicePipeline."""
+    """Construct ChatProcessingService wired to repositories, environment-driven embedder, LLMClient, and ShadowLogger."""
     _ensure_agent_workflow_on_path()
+    import os
     from llm.client import LLMClient
     from main import AgentServicePipeline
-    from orchestrator.embeddings import FakeEmbedder
-    from squad_loader import load_io
+    from orchestrator.embeddings import get_embedder
+    from squad_loader import load_io, load_logging
+
+    ShadowLogger = load_logging("shadow_log").ShadowLogger
 
     if squads_repository is None:
         from app.db.repositories.squads_repo import squads_repo
@@ -585,13 +590,24 @@ def build_default_chat_processing_service(
 
         messages_repository = messages_repo
 
+    if embedder is None:
+        backend_choice = os.getenv("EMBEDDER_BACKEND", "auto").strip().lower()
+        embedder = get_embedder(backend=backend_choice)
+
     if llm_client is None:
-        llm_client = LLMClient(provider="fake", fallback_order=("fake",))
+        provider = os.getenv("LLM_PROVIDER", "").strip().lower() or None
+        fallback_raw = os.getenv("LLM_FALLBACK_ORDER", "").strip() or None
+        fallback_tuple = tuple(p.strip().lower() for p in fallback_raw.split(",") if p.strip()) if fallback_raw else None
+        llm_client = LLMClient(provider=provider, fallback_order=fallback_tuple)
+
+    if shadow_logger is None:
+        shadow_logger = ShadowLogger()
 
     default_settings = load_io("local_source").default_settings()
     pipeline = AgentServicePipeline(
-        embedder=FakeEmbedder(),
+        embedder=embedder,
         llm_client=llm_client,
+        shadow_logger=shadow_logger,
     )
     return ChatProcessingService(
         group_config_repository=RepositoryGroupConfigAdapter(squads_repository),
