@@ -13,7 +13,8 @@ def _derive_fernet_key() -> bytes:
     """
     secret = (
         getattr(settings, "MCP_ENCRYPTION_KEY", None) or
-        settings.active_supabase_key or
+        (settings.SUPABASE_SERVICE_ROLE_KEY if settings.is_service_role_configured else None) or
+        settings.SUPABASE_KEY or
         "squad-universal-mcp-encryption-secret-key-32b"
     )
     digest = hashlib.sha256(secret.encode("utf-8")).digest()
