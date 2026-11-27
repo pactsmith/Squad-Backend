@@ -1,3 +1,4 @@
+import hashlib
 import uuid
 from typing import Optional, List, Dict, Any
 from app.db.session import supabase_client
@@ -209,5 +210,42 @@ class SquadsRepository:
     def update_connected_tools(self, squad_id: str, tools: List[Dict[str, Any]]) -> Dict[str, Any]:
         res = self.client.from_("squads").update({"connected_tools": tools}).eq("id", squad_id).execute()
         return res.data[0] if (res.data and len(res.data) > 0) else {"connected_tools": tools}
+
+    def get_or_create_direct_chat(
+        self,
+        initiating_user_id: str,
+        target_user_id: str,
+        target_title: str = "Direct Chat",
+    ) -> Dict[str, Any]:
+        """Idempotently resolve or create a 2-participant direct conversation."""
+        sorted_ids = sorted([initiating_user_id, target_user_id])
+        pair_digest = hashlib.sha256(f"{sorted_ids[0]}:{sorted_ids[1]}".encode("utf-8")).hexdigest()[:24]
+        direct_id = f"dm-{pair_digest}"
+
+        existing = self.get_by_id(direct_id)
+        if existing:
+            return existing
+
+        payload = {
+            "id": direct_id,
+            "title": target_title,
+            "description": "Direct conversation",
+            "icon": "person",
+            "type": "direct",
+            "owner_id": initiating_user_id,
+            "tags": ["Direct"],
+            "permanent_agent_ids": [],
+            "connected_tools": [],
+            "is_warning": False,
+        }
+        res = self.client.from_("squads").insert(payload).execute()
+        created = res.data[0] if (res.data and len(res.data) > 0) else payload
+
+        self.client.from_("squad_members").upsert([
+            {"squad_id": direct_id, "user_id": sorted_ids[0], "role": "member"},
+            {"squad_id": direct_id, "user_id": sorted_ids[1], "role": "member"},
+        ], on_conflict="squad_id,user_id").execute()
+
+        return created
 
 squads_repo = SquadsRepository()

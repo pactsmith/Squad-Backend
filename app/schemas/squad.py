@@ -102,3 +102,7 @@ class UpdateMemberRoleRequest(BaseModel):
 
 class UpdateToolsRequest(BaseModel):
     tools: List[Dict[str, Any]]
+
+
+class DirectChatRequest(BaseModel):
+    target_user_id: str = Field(..., min_length=1, description="Target participant user ID")

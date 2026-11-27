@@ -6,7 +6,15 @@ from typing import Optional, List, Dict, Any
 from app.db.repositories.messages_repo import MessagesRepository, messages_repo
 from app.schemas.chat_processing import ChatProcessingRequest
 from app.schemas.message import MessageCreate, MessageUpdate, ReactionToggleRequest, MarkReadRequest, DeleteMessageRequest
-from app.security.squad_access import AuthorizedSquadContext, get_authorized_squad_context
+from app.security.auth import AuthenticatedPrincipal, get_authenticated_principal
+from app.security.squad_access import (
+    AuthorizedSquadContext,
+    SquadAccessDenied,
+    SquadAuthorizationUnavailable,
+    SquadMembershipAuthorizer,
+    get_authorized_squad_context,
+    get_squad_membership_authorizer,
+)
 from app.services.chat_processing_service import (
     ChatProcessingService,
     build_default_chat_processing_service,
@@ -77,19 +85,82 @@ def get_messages_repository() -> MessagesRepository:
 def get_chat_processing_service() -> ChatProcessingService:
     return build_default_chat_processing_service()
 
+def _resolve_verified_user_id(
+    principal: AuthenticatedPrincipal | AuthorizedSquadContext,
+    supplied_user_id: Optional[str] = None,
+) -> str:
+    verified = str(principal.user_id)
+    if supplied_user_id is not None and supplied_user_id.strip() and supplied_user_id.strip() != verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "user_identity_mismatch",
+                "message": "Authenticated user does not match supplied user_id.",
+            },
+        )
+    return verified
+
+
+def _authorize_squad(
+    principal: AuthenticatedPrincipal,
+    squad_id: str,
+    authorizer: SquadMembershipAuthorizer,
+) -> AuthorizedSquadContext:
+    try:
+        return authorizer.authorize(principal, squad_id)
+    except SquadAccessDenied:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "squad_access_denied",
+                "message": "Squad not found or membership is required.",
+            },
+        ) from None
+    except SquadAuthorizationUnavailable:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "squad_authorization_unavailable",
+                "message": "Squad access could not be verified right now.",
+            },
+        ) from None
+
+
+def _authorize_message_ids(
+    principal: AuthenticatedPrincipal,
+    message_ids: List[str],
+    authorizer: SquadMembershipAuthorizer,
+    msg_repo: MessagesRepository,
+) -> None:
+    checked_squads: set[str] = set()
+    for mid in message_ids:
+        msg = msg_repo.get_by_id(mid)
+        if not msg:
+            raise HTTPException(status_code=404, detail="Message not found")
+        sq_id = msg.get("squad_id")
+        if not sq_id:
+            raise HTTPException(status_code=404, detail="Message not found")
+        if sq_id not in checked_squads:
+            _authorize_squad(principal, sq_id, authorizer)
+            checked_squads.add(sq_id)
+
+
 @router.get("/squads/{squad_id}/messages")
 async def get_messages(
     squad_id: str,
-    user_id: Optional[str] = Query(None, description="Current user ID for cleared_at & deleted_for filtering"),
+    user_id: Optional[str] = Query(None, description="Optional legacy user ID; must match verified token"),
     limit: int = Query(40, ge=1, le=100),
-    before_cursor: Optional[str] = Query(None, description="ISO timestamp cursor for backwards pagination")
+    before_cursor: Optional[str] = Query(None, description="ISO timestamp cursor for backwards pagination"),
+    auth_ctx: AuthorizedSquadContext = Depends(get_authorized_squad_context),
+    msg_repo: MessagesRepository = Depends(get_messages_repository),
 ):
-    """Fetch cursor-paginated messages for a squad."""
-    messages = messages_repo.fetch_messages(
-        squad_id=squad_id,
-        user_id=user_id,
+    """Fetch cursor-paginated messages for an authorized squad member."""
+    verified_user_id = _resolve_verified_user_id(auth_ctx, user_id)
+    messages = msg_repo.fetch_messages(
+        squad_id=auth_ctx.squad_id,
+        user_id=verified_user_id,
         limit=limit,
-        before_cursor=before_cursor
+        before_cursor=before_cursor,
     )
     return {"data": messages}
 
@@ -381,70 +452,139 @@ async def send_message(
     }
 
 @router.patch("/messages/{message_id}")
-async def update_message(message_id: str, req: MessageUpdate):
-    """Edit message content or metadata."""
-    updated = messages_repo.update(message_id, req.model_dump(exclude_unset=True))
+async def update_message(
+    message_id: str,
+    req: MessageUpdate,
+    principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
+    authorizer: SquadMembershipAuthorizer = Depends(get_squad_membership_authorizer),
+    msg_repo: MessagesRepository = Depends(get_messages_repository),
+):
+    """Edit message content or metadata (sender or squad admin/owner only)."""
+    target = msg_repo.get_by_id(message_id)
+    if not target or not target.get("squad_id"):
+        raise HTTPException(status_code=404, detail="Message not found")
+    ctx = _authorize_squad(principal, target["squad_id"], authorizer)
+    if target.get("sender_id") != str(principal.user_id) and ctx.role not in {"owner", "admin"}:
+        raise HTTPException(status_code=403, detail="Only the sender or squad admin can edit this message")
+
+    updated = msg_repo.update(message_id, req.model_dump(exclude_unset=True))
     if not updated:
         raise HTTPException(status_code=404, detail="Message not found")
     return {"data": updated}
 
 @router.post("/messages/{message_id}/reactions")
-async def toggle_reaction(message_id: str, req: ReactionToggleRequest):
-    """Add or toggle an emoji reaction on a message."""
-    reactions = messages_repo.toggle_reaction(message_id, req.user_id, req.emoji)
+async def toggle_reaction(
+    message_id: str,
+    req: ReactionToggleRequest,
+    principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
+    authorizer: SquadMembershipAuthorizer = Depends(get_squad_membership_authorizer),
+    msg_repo: MessagesRepository = Depends(get_messages_repository),
+):
+    """Add or toggle an emoji reaction on a message (verified squad member)."""
+    verified_user_id = _resolve_verified_user_id(principal, req.user_id)
+    target = msg_repo.get_by_id(message_id)
+    if not target or not target.get("squad_id"):
+        raise HTTPException(status_code=404, detail="Message not found")
+    _authorize_squad(principal, target["squad_id"], authorizer)
+
+    reactions = msg_repo.toggle_reaction(message_id, verified_user_id, req.emoji)
     return {"data": reactions}
 
 @router.delete("/messages/{message_id}")
 async def delete_message(
     message_id: str,
-    user_id: Optional[str] = Query(None, description="User ID requesting delete"),
-    mode: str = Query("me", pattern="^(me|everyone)$")
+    user_id: Optional[str] = Query(None, description="Optional legacy user ID; must match verified token"),
+    mode: str = Query("me", pattern="^(me|everyone)$"),
+    principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
+    authorizer: SquadMembershipAuthorizer = Depends(get_squad_membership_authorizer),
+    msg_repo: MessagesRepository = Depends(get_messages_repository),
 ):
-    """Delete message for me (soft-delete) or everyone (hard delete)."""
+    """Delete message for me (soft-delete) or everyone (hard delete by sender or admin)."""
+    verified_user_id = _resolve_verified_user_id(principal, user_id)
+    target = msg_repo.get_by_id(message_id)
+    if not target or not target.get("squad_id"):
+        raise HTTPException(status_code=404, detail="Message not found")
+    ctx = _authorize_squad(principal, target["squad_id"], authorizer)
+
     if mode == "everyone":
-        messages_repo.delete_for_everyone(message_id)
+        if target.get("sender_id") != verified_user_id and ctx.role not in {"owner", "admin"}:
+            raise HTTPException(status_code=403, detail="Only the sender or squad admin can delete for everyone")
+        msg_repo.delete_for_everyone(message_id)
     else:
-        if not user_id:
-            raise HTTPException(status_code=400, detail="user_id is required when mode is 'me'")
-        messages_repo.delete_for_user(message_id, user_id)
+        msg_repo.delete_for_user(message_id, verified_user_id)
     return {"status": "success"}
 
 @router.post("/messages/delete-batch")
-async def delete_multiple_messages(user_id: str = Query(...), message_ids: List[str] = Body(...)):
-    """Delete multiple messages for a user (clear history)."""
-    messages_repo.delete_multiple_for_user(message_ids, user_id)
+async def delete_multiple_messages(
+    user_id: Optional[str] = Query(None),
+    message_ids: List[str] = Body(...),
+    principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
+    authorizer: SquadMembershipAuthorizer = Depends(get_squad_membership_authorizer),
+    msg_repo: MessagesRepository = Depends(get_messages_repository),
+):
+    """Delete multiple messages for the authenticated user."""
+    verified_user_id = _resolve_verified_user_id(principal, user_id)
+    _authorize_message_ids(principal, message_ids, authorizer, msg_repo)
+    msg_repo.delete_multiple_for_user(message_ids, verified_user_id)
     return {"status": "success"}
 
 @router.post("/messages/delivered")
-async def mark_messages_delivered(req: MarkReadRequest):
-    """Mark messages as delivered to the user's client."""
+async def mark_messages_delivered(
+    req: MarkReadRequest,
+    principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
+    authorizer: SquadMembershipAuthorizer = Depends(get_squad_membership_authorizer),
+    msg_repo: MessagesRepository = Depends(get_messages_repository),
+):
+    """Mark messages as delivered to the authenticated user's client."""
+    verified_user_id = _resolve_verified_user_id(principal, req.user_id)
+    if req.squad_id:
+        _authorize_squad(principal, req.squad_id, authorizer)
     if req.message_ids and len(req.message_ids) > 0 and req.message_ids != [req.squad_id]:
-        messages_repo.mark_as_delivered(req.message_ids, req.user_id, req.user_name)
+        _authorize_message_ids(principal, req.message_ids, authorizer, msg_repo)
+        msg_repo.mark_as_delivered(req.message_ids, verified_user_id, req.user_name)
     elif req.squad_id:
-        messages_repo.mark_all_in_squad_as_delivered(req.squad_id, req.user_id, req.user_name)
+        msg_repo.mark_all_in_squad_as_delivered(req.squad_id, verified_user_id, req.user_name)
     return {"status": "success"}
 
 @router.post("/messages/read")
-async def mark_messages_read(req: MarkReadRequest):
-    """Mark messages as read by the user."""
+async def mark_messages_read(
+    req: MarkReadRequest,
+    principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
+    authorizer: SquadMembershipAuthorizer = Depends(get_squad_membership_authorizer),
+    msg_repo: MessagesRepository = Depends(get_messages_repository),
+):
+    """Mark messages as read by the authenticated user."""
+    verified_user_id = _resolve_verified_user_id(principal, req.user_id)
+    if req.squad_id:
+        _authorize_squad(principal, req.squad_id, authorizer)
     if req.message_ids and len(req.message_ids) > 0 and req.message_ids != [req.squad_id]:
-        messages_repo.mark_as_read(req.message_ids, req.user_id, req.user_name)
+        _authorize_message_ids(principal, req.message_ids, authorizer, msg_repo)
+        msg_repo.mark_as_read(req.message_ids, verified_user_id, req.user_name)
     elif req.squad_id:
-        messages_repo.mark_all_in_squad_as_read(req.squad_id, req.user_id, req.user_name)
+        msg_repo.mark_all_in_squad_as_read(req.squad_id, verified_user_id, req.user_name)
     return {"status": "success"}
 
 @router.post("/squads/{squad_id}/read")
 async def mark_squad_read(
     squad_id: str,
-    user_id: str = Query(...),
-    last_message_id: Optional[str] = Query(None)
+    user_id: Optional[str] = Query(None),
+    last_message_id: Optional[str] = Query(None),
+    auth_ctx: AuthorizedSquadContext = Depends(get_authorized_squad_context),
+    msg_repo: MessagesRepository = Depends(get_messages_repository),
 ):
-    """Atomic O(1) mark entire squad as read using watermark."""
-    messages_repo.mark_squad_as_read(squad_id, user_id, last_message_id)
+    """Atomic O(1) mark entire squad as read for an authorized squad member."""
+    verified_user_id = _resolve_verified_user_id(auth_ctx, user_id)
+    msg_repo.mark_squad_as_read(auth_ctx.squad_id, verified_user_id, last_message_id)
     return {"status": "success"}
 
 @router.post("/squads/{squad_id}/clear")
-async def clear_chat(squad_id: str, user_id: str = Query(...)):
-    """Clear chat messages for the current user without affecting peers."""
-    messages_repo.clear_chat_for_user(squad_id, user_id)
+async def clear_chat(
+    squad_id: str,
+    user_id: Optional[str] = Query(None),
+    auth_ctx: AuthorizedSquadContext = Depends(get_authorized_squad_context),
+    msg_repo: MessagesRepository = Depends(get_messages_repository),
+):
+    """Clear chat messages for the authenticated squad member without affecting peers."""
+    verified_user_id = _resolve_verified_user_id(auth_ctx, user_id)
+    msg_repo.clear_chat_for_user(auth_ctx.squad_id, verified_user_id)
     return {"status": "success"}
