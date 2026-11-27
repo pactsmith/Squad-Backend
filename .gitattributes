@@ -1,0 +1,4 @@
+*.sql text
+*.md text
+*.py text
+*.json text
