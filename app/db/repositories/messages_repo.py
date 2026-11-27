@@ -44,6 +44,170 @@ class MessagesRepository:
             r["content"] = r.get("text") or r.get("content") or ""
         return rows
 
+    def get_by_id(self, message_id: str) -> Optional[Dict[str, Any]]:
+        res = self.client.from_("messages").select("*").eq("id", message_id).maybe_single().execute()
+        data = res.data
+        if data:
+            data["content"] = data.get("text") or data.get("content") or ""
+        return data
+
+    def claim_message_workflow(
+        self,
+        message_data: Dict[str, Any],
+        *,
+        claim_token: str,
+        lease_seconds: int = 60,
+        max_attempts: int = 5,
+    ) -> tuple[str, Dict[str, Any]]:
+        """Atomically claim or reclaim a message workflow via claim_message_workflow RPC."""
+        res = self.client.rpc(
+            "claim_message_workflow",
+            {
+                "p_id": message_data["id"],
+                "p_squad_id": message_data["squad_id"],
+                "p_sender_id": message_data["sender_id"],
+                "p_sender_name": message_data.get("sender_name") or "Member",
+                "p_role_title": message_data.get("role_title") or "Member",
+                "p_text": message_data.get("text") or "",
+                "p_type": message_data.get("type") or "message",
+                "p_reply_to": message_data.get("reply_to"),
+                "p_forwarded": bool(message_data.get("forwarded", False)),
+                "p_claim_token": claim_token,
+                "p_lease_seconds": lease_seconds,
+                "p_max_attempts": max_attempts,
+            },
+        ).execute()
+        payload = res.data[0] if isinstance(res.data, list) else res.data
+        outcome = str(payload["outcome"])
+        row = dict(payload["message_row"])
+        row["content"] = row.get("text") or row.get("content") or ""
+        return outcome, row
+
+    def renew_message_workflow_lease(
+        self,
+        message_id: str,
+        *,
+        claim_token: str,
+        lease_seconds: int = 60,
+    ) -> bool:
+        """Renew an active, unexpired workflow lease; returns False if lost or expired."""
+        res = self.client.rpc(
+            "renew_message_workflow_lease",
+            {
+                "p_id": message_id,
+                "p_claim_token": claim_token,
+                "p_lease_seconds": lease_seconds,
+            },
+        ).execute()
+        return bool(res.data)
+
+    def persist_agent_reply_fenced(
+        self,
+        *,
+        trigger_message_id: str,
+        claim_token: str,
+        reply_data: Dict[str, Any],
+    ) -> tuple[bool, str, Optional[Dict[str, Any]]]:
+        """Persist an agent reply only if claim_token is current and lease is unexpired."""
+        res = self.client.rpc(
+            "persist_agent_reply_fenced",
+            {
+                "p_trigger_message_id": trigger_message_id,
+                "p_claim_token": claim_token,
+                "p_reply_id": reply_data["id"],
+                "p_squad_id": reply_data["squad_id"],
+                "p_sender_id": reply_data["sender_id"],
+                "p_sender_name": reply_data["sender_name"],
+                "p_role_title": reply_data["role_title"],
+                "p_text": reply_data["text"],
+                "p_agent_id": reply_data["agent_id"],
+                "p_agent_type": reply_data.get("agent_type") or "reply",
+                "p_reply_to": reply_data.get("reply_to"),
+            },
+        ).execute()
+        payload = res.data[0] if isinstance(res.data, list) else res.data
+        persisted = bool(payload["persisted"])
+        reason = str(payload.get("reason") or "")
+        row = dict(payload["reply_row"]) if payload.get("reply_row") else None
+        if row is not None:
+            row["content"] = row.get("text") or row.get("content") or ""
+        return persisted, reason, row
+
+    def finish_message_workflow(
+        self,
+        message_id: str,
+        *,
+        claim_token: str,
+        new_status: str,
+        retryable: bool = False,
+        error_class: Optional[str] = None,
+        error_code: Optional[str] = None,
+    ) -> bool:
+        """Finalize workflow state ('completed' or 'failed') fenced by token and lease."""
+        res = self.client.rpc(
+            "finish_message_workflow",
+            {
+                "p_id": message_id,
+                "p_claim_token": claim_token,
+                "p_new_status": new_status,
+                "p_retryable": retryable,
+                "p_error_class": error_class,
+                "p_error_code": error_code,
+            },
+        ).execute()
+        return bool(res.data)
+
+    def claim_or_get_user_message(self, message_data: Dict[str, Any]) -> tuple[Dict[str, Any], bool]:
+        """Durably claim a user message ID in public.messages.
+
+        Returns (message_row, newly_claimed). If the primary key already exists,
+        fetches and returns the existing row with newly_claimed=False.
+        """
+        try:
+            row = self.create(message_data)
+            return row, True
+        except Exception as exc:
+            err_text = str(exc).lower()
+            is_duplicate = "23505" in err_text or "duplicate" in err_text or "unique" in err_text
+            if not is_duplicate:
+                raise
+            existing = self.get_by_id(str(message_data.get("id", "")))
+            if existing is None:
+                raise
+            return existing, False
+
+    def create_idempotent_agent_reply(self, reply_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Persist an agent reply idempotently using its deterministic message ID."""
+        try:
+            return self.create(reply_data)
+        except Exception as exc:
+            err_text = str(exc).lower()
+            is_duplicate = "23505" in err_text or "duplicate" in err_text or "unique" in err_text
+            if not is_duplicate:
+                raise
+            existing = self.get_by_id(str(reply_data.get("id", "")))
+            if existing is None:
+                raise
+            return existing
+
+    def list_agent_replies_for_trigger(self, squad_id: str, trigger_message_id: str) -> List[Dict[str, Any]]:
+        res = (
+            self.client.from_("messages")
+            .select("*")
+            .eq("squad_id", squad_id)
+            .eq("is_agent", True)
+            .order("created_at", desc=False)
+            .execute()
+        )
+        replies: List[Dict[str, Any]] = []
+        for row in (res.data or []):
+            reply_to = row.get("reply_to")
+            if isinstance(reply_to, dict) and reply_to.get("id") == trigger_message_id:
+                item = dict(row)
+                item["content"] = item.get("text") or item.get("content") or ""
+                replies.append(item)
+        return replies
+
     def create(self, message_data: Dict[str, Any]) -> Dict[str, Any]:
         msg_id = message_data.get("id") or str(uuid.uuid4())
         text_content = message_data.get("text") or message_data.get("content") or ""
