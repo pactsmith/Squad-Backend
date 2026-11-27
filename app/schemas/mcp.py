@@ -2,7 +2,7 @@ from pydantic import BaseModel, Field, ConfigDict
 from typing import Optional, List, Dict, Any
 
 class McpConnectRequest(BaseModel):
-    user_id: str = Field(..., description="Active user ID owning this connection")
+    user_id: Optional[str] = Field(None, description="Optional legacy user ID; server derives identity from Bearer token")
     provider: str = Field(..., description="Provider identifier (github, gmail, gdrive, slack, notion, postgres, brave_search, custom)")
     name: Optional[str] = Field(None, description="Display name for the integration")
     endpoint_url: Optional[str] = Field(None, description="Endpoint URL for custom or remote MCP servers")
@@ -14,7 +14,7 @@ class McpConnectRequest(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 class McpExecuteRequest(BaseModel):
-    user_id: str = Field(..., description="User ID invoking the tool")
+    user_id: Optional[str] = Field(None, description="Optional legacy user ID; server derives identity from Bearer token")
     provider: str = Field(..., description="Provider ID")
     tool_name: str = Field(..., description="Exact tool name to execute")
     arguments: Dict[str, Any] = Field(default_factory=dict, description="Tool input arguments")
@@ -24,7 +24,7 @@ class McpExecuteRequest(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 class McpConfirmRequest(BaseModel):
-    user_id: str = Field(..., description="User ID confirming the operation")
+    user_id: Optional[str] = Field(None, description="Optional legacy user ID; server derives identity from Bearer token")
     log_id: str = Field(..., description="Audit log ID of the pending operation")
     approved: bool = Field(..., description="True to approve & execute, False to reject")
     provider: str = Field(..., description="Provider ID")

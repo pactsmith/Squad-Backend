@@ -116,7 +116,7 @@ class McpRepository:
 
         if existing_rows:
             conn_id = existing_rows[0]["id"]
-            res = self.client.from_("user_mcp_connections").update(payload).eq("id", conn_id).execute()
+            res = self.client.from_("user_mcp_connections").update(payload).eq("id", conn_id).eq("user_id", user_id).execute()
             saved = res.data[0] if res.data else payload
             saved["id"] = conn_id
         else:
@@ -158,7 +158,7 @@ class McpRepository:
         res = self.client.from_("user_mcp_connections").update({
             "discovered_tools": tools,
             "updated_at": now_iso
-        }).eq("id", connection_id).execute()
+        }).eq("id", connection_id).eq("user_id", user_id).execute()
         
         return sanitize_connection(res.data[0] if res.data else conn)
 
@@ -209,6 +209,14 @@ class McpRepository:
         """
         res = self.client.from_("tool_execution_logs").select("*").eq("user_id", user_id).order("created_at", desc=True).limit(limit).execute()
         return res.data or []
+
+    def get_log(self, log_id: str, user_id: str) -> Optional[Dict[str, Any]]:
+        """
+        Retrieves an execution log entry by ID, verifying user ownership.
+        """
+        res = self.client.from_("tool_execution_logs").select("*").eq("id", log_id).eq("user_id", user_id).limit(1).execute()
+        rows = res.data if res else []
+        return rows[0] if rows else None
 
     def update_log_status(self, log_id: str, user_id: str, status: str, is_confirmed: bool) -> Optional[Dict[str, Any]]:
         """
