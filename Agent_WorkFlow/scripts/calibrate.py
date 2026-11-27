@@ -25,11 +25,39 @@ from orchestrator.embeddings import INTENT_COLLAPSE_MAP, get_embedder, match_int
 from orchestrator.rules import evaluate_rules
 
 DEFAULT_CALIBRATION_PATH = BASE_DIR / "tests" / "scenarios" / "calibration.json"
+DEFAULT_EVALUATION_PATH = BASE_DIR / "tests" / "scenarios" / "evaluation_dataset.json"
 DEFAULT_AGENTS = [
     {"id": "tech-lead", "name": "Tech Lead", "enabled": True},
     {"id": "qa-agent", "name": "QA Agent", "enabled": True},
     {"id": "product-mgr", "name": "Product Manager", "enabled": True},
 ]
+
+SILENT_EXPECTED_LABELS = frozenset({
+    "none",
+    "no_action",
+    "joke",
+    "sarcasm",
+    "casual",
+    "status_update",
+    "h2h_silence",
+    "unsupported_agent",
+    "unknown_handle",
+})
+
+SILENT_PREDICTED_LABELS = frozenset({
+    "none",
+    "no_action",
+    "status_update",
+    "silence",
+})
+
+ACTIONABLE_PREDICTED_LABELS = frozenset({
+    "blocker",
+    "open_question",
+    "followup",
+    "mention",
+    "speak",
+})
 
 
 def _percentiles(values: list[float]) -> dict[str, float]:
@@ -62,7 +90,7 @@ def run_calibration(
     thresholds = get_thresholds()
     embedder = get_embedder(backend=backend, thresholds=thresholds)
 
-    labels = ["blocker", "open_question", "followup", "status_update", "no_action", "none"]
+    labels = sorted({_collapse_expected(c["expected"]) for c in cases} | {"none", "no_action"})
     confusion_embed: dict[str, Counter[str]] = defaultdict(Counter)
     confusion_cascade: dict[str, Counter[str]] = defaultdict(Counter)
 
@@ -71,6 +99,7 @@ def run_calibration(
             "total": 0,
             "raw_correct": 0,
             "effective_correct": 0,
+            "cascade_correct": 0,
             "silenced": 0,
             "false_speak": 0,
             "correct_but_silenced": 0,
@@ -131,27 +160,49 @@ def run_calibration(
             cascade_pred = predicted_embed
         confusion_cascade[expected][cascade_pred] += 1
 
-        if cascade_pred != expected and cascade_pred != "none":
-            # In cascade, predicting no_action stays silent in policy too, but flag intent mismatch when not silenced
-            if cascade_pred != "no_action" or expected not in ("no_action", "none"):
-                pass
-        if cascade_pred != expected and cascade_pred not in ("none",):
-            st["cascade_false_speak"] += 1
-            cascade_false_speaks.append(
-                {
-                    "id": case["id"],
-                    "expected": expected,
-                    "predicted": cascade_pred,
-                    "via": rule_eval.recommended_action if rule_eval.recommended_action != "pass_to_embeddings" else "embeddings",
-                    "matched_rules": rule_eval.matched_rules,
-                    "text": text,
-                }
-            )
+        is_silent_exp = expected in SILENT_EXPECTED_LABELS
+        is_silent_pred = cascade_pred in SILENT_PREDICTED_LABELS
 
-        if expected == "none":
+        if is_silent_exp:
+            if not is_silent_pred:
+                st["cascade_false_speak"] += 1
+                cascade_false_speaks.append(
+                    {
+                        "id": case["id"],
+                        "expected": expected,
+                        "predicted": cascade_pred,
+                        "via": rule_eval.recommended_action if rule_eval.recommended_action != "pass_to_embeddings" else "embeddings",
+                        "matched_rules": rule_eval.matched_rules,
+                        "text": text,
+                    }
+                )
+            else:
+                st["cascade_correct"] += 1
+        else:
+            # Actionable expected
+            if is_silent_pred:
+                pass
+            elif cascade_pred == expected or (expected == "mention" and cascade_pred in ACTIONABLE_PREDICTED_LABELS):
+                st["cascade_correct"] += 1
+            else:
+                st["cascade_false_speak"] += 1
+                cascade_false_speaks.append(
+                    {
+                        "id": case["id"],
+                        "expected": expected,
+                        "predicted": cascade_pred,
+                        "via": rule_eval.recommended_action if rule_eval.recommended_action != "pass_to_embeddings" else "embeddings",
+                        "matched_rules": rule_eval.matched_rules,
+                        "text": text,
+                    }
+                )
+
+        if is_silent_exp:
             scores_none.append(res.score)
             gaps_none.append(res.gap)
-            if not res.silenced:
+            if predicted_embed in SILENT_PREDICTED_LABELS:
+                st["effective_correct"] += 1
+            else:
                 st["false_speak"] += 1
                 embed_false_speaks.append(
                     {
@@ -163,8 +214,6 @@ def run_calibration(
                         "text": text,
                     }
                 )
-            else:
-                st["effective_correct"] += 1
         else:
             if raw_pred == expected:
                 st["raw_correct"] += 1
@@ -177,7 +226,7 @@ def run_calibration(
             else:
                 scores_incorrect_raw.append(res.score)
                 gaps_incorrect_raw.append(res.gap)
-                if not res.silenced:
+                if not res.silenced and predicted_embed not in SILENT_PREDICTED_LABELS:
                     st["false_speak"] += 1
                     embed_false_speaks.append(
                         {
@@ -250,17 +299,19 @@ def print_report(summary: dict[str, Any]) -> None:
 
     print("\n--- Per-Intent Breakdown ---")
     header = (
-        f"{'Intent':14s} | {'N':>2s} | {'RawAcc':>7s} | {'EmbEff':>7s} | "
+        f"{'Intent':16s} | {'N':>2s} | {'RawAcc':>7s} | {'EmbEff':>7s} | {'CasAcc':>7s} | "
         f"{'RuleHit':>7s} | {'EmbFSpk':>7s} | {'CasFSpk':>7s} | {'CorrSil':>7s}"
     )
     print(header)
     print("-" * len(header))
     for lbl, st in summary["per_intent"].items():
         n = st["total"]
-        raw_acc = f"{(st['raw_correct'] / n) * 100:5.1f}%" if lbl != "none" else "   n/a"
+        is_silent = lbl in SILENT_EXPECTED_LABELS
+        raw_acc = f"{(st['raw_correct'] / n) * 100:5.1f}%" if not is_silent else "   n/a"
         eff_acc = f"{(st['effective_correct'] / n) * 100:5.1f}%" if n else "  0.0%"
+        cas_acc = f"{(st['cascade_correct'] / n) * 100:5.1f}%" if n else "  0.0%"
         print(
-            f"{lbl:14s} | {n:2d} | {raw_acc:>7s} | {eff_acc:>7s} | "
+            f"{lbl:16s} | {n:2d} | {raw_acc:>7s} | {eff_acc:>7s} | {cas_acc:>7s} | "
             f"{st['rules_caught']:7d} | {st['false_speak']:7d} | {st['cascade_false_speak']:7d} | {st['correct_but_silenced']:7d}"
         )
 

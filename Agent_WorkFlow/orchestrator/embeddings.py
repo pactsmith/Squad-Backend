@@ -489,9 +489,23 @@ def match_intent(
         effective_intent = None
         reason = f"low_score({top_score:.3f}<{min_score:.3f})"
     elif gap < min_gap:
-        silenced = True
-        effective_intent = None
-        reason = f"small_gap({gap:.3f}<{min_gap:.3f})"
+        # Check whether both top_lbl and second_lbl are actionable intents.
+        # If both are actionable (e.g. open_question vs followup), the user is unambiguously asking
+        # an actionable question. Silencing only applies if a silent intent is competing within min_gap.
+        if top_lbl in cfg.actionable_intents and second_lbl in cfg.actionable_intents:
+            best_silent_score = max((s for lbl, s in ranked if lbl in cfg.silent_intents), default=0.0)
+            silent_gap = float(top_score - best_silent_score)
+            if silent_gap < min_gap:
+                silenced = True
+                effective_intent = None
+                reason = f"small_gap({silent_gap:.3f}<{min_gap:.3f})"
+            else:
+                silenced = False
+                reason = None
+        else:
+            silenced = True
+            effective_intent = None
+            reason = f"small_gap({gap:.3f}<{min_gap:.3f})"
 
     return IntentMatchResult(
         top_intent=effective_intent,

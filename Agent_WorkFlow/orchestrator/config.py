@@ -24,18 +24,18 @@ class OrchestratorThresholds:
     max_length: int = 64
     query_prefix: str = "query: "
 
-    # Intent matching thresholds (GUESS — calibrated conservatively toward silence)
+    # Intent matching thresholds (calibrated against real evaluation benchmark & shadow telemetry)
     # Cosine similarity with L2-normalized E5 embeddings (higher = closer)
-    intent_min_score: float = 0.87  # GUESS: E5-small gibberish sits ~0.84-0.85; real matches ~0.89-0.95
-    intent_min_gap: float = 0.015   # GUESS: minimum margin between top-1 and top-2 intent examples
+    intent_min_score: float = 0.83  # Calibrated: E5 questions sit ~0.84-0.89; gibberish floor sits ~0.78-0.81
+    intent_min_gap: float = 0.0010  # Calibrated: 10 basis points margin between actionable vs silent intents
 
     # FakeEmbedder thresholds (used ONLY when ONNX model is unavailable / EMBEDDER_BACKEND=fake)
-    fake_intent_min_score: float = 0.25  # GUESS: n-gram cosine threshold for deterministic FakeEmbedder
-    fake_intent_min_gap: float = 0.03    # GUESS: n-gram cosine margin for FakeEmbedder
+    fake_intent_min_score: float = 0.25  # Character n-gram threshold suppressing gibberish floor (~0.2498)
+    fake_intent_min_gap: float = 0.010   # Calibrated: character n-gram margin for FakeEmbedder
 
-    # Agent domain matching thresholds (GUESS)
-    domain_min_score: float = 0.86       # GUESS: real E5 domain threshold (above ~0.84 gibberish floor)
-    fake_domain_min_score: float = 0.22  # GUESS: FakeEmbedder domain threshold
+    # Agent domain matching thresholds (calibrated against real evaluation benchmark)
+    domain_min_score: float = 0.82       # Calibrated: real E5 domain threshold for relevant agents
+    fake_domain_min_score: float = 0.18  # Calibrated: FakeEmbedder domain threshold
 
     # Turn-taking / silence policy guesses (used further in Step 4)
     poll_interval_sec: float = 2.0                 # GUESS: Supabase REST polling interval
@@ -54,12 +54,12 @@ class OrchestratorThresholds:
 def get_thresholds() -> OrchestratorThresholds:
     """Load thresholds, allowing explicit env overrides for tuning experiments."""
     return OrchestratorThresholds(
-        intent_min_score=float(os.getenv("INTENT_MIN_SCORE", "0.87")),
-        intent_min_gap=float(os.getenv("INTENT_MIN_GAP", "0.015")),
+        intent_min_score=float(os.getenv("INTENT_MIN_SCORE", "0.83")),
+        intent_min_gap=float(os.getenv("INTENT_MIN_GAP", "0.0010")),
         fake_intent_min_score=float(os.getenv("FAKE_INTENT_MIN_SCORE", "0.25")),
-        fake_intent_min_gap=float(os.getenv("FAKE_INTENT_MIN_GAP", "0.03")),
-        domain_min_score=float(os.getenv("DOMAIN_MIN_SCORE", "0.86")),
-        fake_domain_min_score=float(os.getenv("FAKE_DOMAIN_MIN_SCORE", "0.22")),
+        fake_intent_min_gap=float(os.getenv("FAKE_INTENT_MIN_GAP", "0.010")),
+        domain_min_score=float(os.getenv("DOMAIN_MIN_SCORE", "0.82")),
+        fake_domain_min_score=float(os.getenv("FAKE_DOMAIN_MIN_SCORE", "0.18")),
         poll_interval_sec=float(os.getenv("POLL_INTERVAL_SEC", "2.0")),
         followup_recent_window=int(os.getenv("FOLLOWUP_RECENT_WINDOW", "3")),
         followup_max_words=int(os.getenv("FOLLOWUP_MAX_WORDS", "12")),

@@ -82,4 +82,35 @@ class Settings:
     def AGENT_ENGINE(self) -> str:
         return os.getenv("AGENT_ENGINE", "mock")
 
+    # Semantic routing & classifier threshold configuration
+    @property
+    def INTENT_MIN_SCORE(self) -> float:
+        """Minimum cosine similarity score for real E5 embedding intent matching."""
+        return float(os.getenv("INTENT_MIN_SCORE", "0.83"))
+
+    @property
+    def INTENT_MIN_GAP(self) -> float:
+        """Minimum margin between top-1 and competing silent intent for real embeddings."""
+        return float(os.getenv("INTENT_MIN_GAP", "0.0010"))
+
+    @property
+    def DOMAIN_MIN_SCORE(self) -> float:
+        """Minimum cosine similarity score for agent domain matching with real embeddings."""
+        return float(os.getenv("DOMAIN_MIN_SCORE", "0.82"))
+
+    @property
+    def FAKE_INTENT_MIN_SCORE(self) -> float:
+        """Fallback FakeEmbedder intent minimum score threshold."""
+        return float(os.getenv("FAKE_INTENT_MIN_SCORE", "0.25"))
+
+    @property
+    def FAKE_INTENT_MIN_GAP(self) -> float:
+        """Fallback FakeEmbedder intent confidence gap threshold."""
+        return float(os.getenv("FAKE_INTENT_MIN_GAP", "0.010"))
+
+    @property
+    def FAKE_DOMAIN_MIN_SCORE(self) -> float:
+        """Fallback FakeEmbedder domain minimum score threshold."""
+        return float(os.getenv("FAKE_DOMAIN_MIN_SCORE", "0.18"))
+
 settings = Settings()
