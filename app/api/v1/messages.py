@@ -1,3 +1,4 @@
+import os
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, Body, status
 from fastapi.encoders import jsonable_encoder
@@ -17,6 +18,7 @@ from app.security.squad_access import (
 )
 from app.services.chat_processing_service import (
     ChatProcessingService,
+    _ensure_agent_workflow_on_path,
     build_default_chat_processing_service,
     make_deterministic_agent_reply_id,
 )
