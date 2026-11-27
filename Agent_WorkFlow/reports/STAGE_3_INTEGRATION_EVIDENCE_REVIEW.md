@@ -8,7 +8,7 @@
 
 ## 2. Actual Persisted Message Schema Findings
 
-Inspected `migrations/002_create_messages_table.sql`, `migrations/009_add_whatsapp_features_and_rpc_functions.sql`, `MessagesRepository`, `app/api/v1/messages.py`, and `Agent_WorkFlow/io/supabase_writer.py`:
+Inspected `migrations/002_create_messages_table.sql`, `migrations/009_add_messaging_features_and_rpc_functions.sql`, `MessagesRepository`, `app/api/v1/messages.py`, and `Agent_WorkFlow/io/supabase_writer.py`:
 
 - **`public.messages` columns:** `id TEXT PRIMARY KEY`, `squad_id TEXT NOT NULL`, `sender_id TEXT NOT NULL`, `sender_name TEXT NOT NULL`, `role_title TEXT NOT NULL`, `text TEXT`, `type TEXT NOT NULL`, `is_agent BOOLEAN`, `agent_id TEXT`, `agent_type TEXT`, `tool_used TEXT`, `reactions JSONB`, `created_at TIMESTAMPTZ`, `reply_to JSONB`, `is_pinned BOOLEAN`, `is_starred BOOLEAN`, `forwarded BOOLEAN`, `deleted_for JSONB`, `read_by JSONB`, `delivered_to JSONB`.
 - **User message persistence:** Persists `sender_id = str(auth_ctx.user_id)`, `role_title` mapped from `auth_ctx.role` (`owner` → `Squad Owner`, `admin` → `Squad Admin`, `member` → `Member`), `is_agent = False`, `agent_id = None`.

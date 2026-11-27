@@ -1,8 +1,8 @@
 -- Squad & Synapse Backend: Migration 009
--- Description: WhatsApp messaging features (delivery/read tracking, per-user deletion, pinning, starring) and RPC functions
+-- Description: Advanced messaging features (delivery/read tracking, per-user deletion, pinning, starring) and RPC functions
 -- Applied on Supabase project: outbmonhyuxstqgcgnix (squad)
 
--- 1. Add WhatsApp messaging metadata columns to messages table
+-- 1. Add messaging metadata columns to messages table
 ALTER TABLE public.messages ADD COLUMN IF NOT EXISTS reply_to JSONB DEFAULT NULL;
 ALTER TABLE public.messages ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN DEFAULT false;
 ALTER TABLE public.messages ADD COLUMN IF NOT EXISTS is_starred BOOLEAN DEFAULT false;
