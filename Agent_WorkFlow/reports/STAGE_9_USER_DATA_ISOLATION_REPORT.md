@@ -13,7 +13,7 @@ Backend API authorization across `/api/v1/squads/*`, `/api/v1/messages/*`, and `
 
 ## 2. Root Causes of Cross-User Visibility
 
-1. **Permissive Database RLS (`migrations/001_init_auth_and_rbac.sql`, `migrations/002_create_messages_table.sql`, `migrations/009_add_whatsapp_features_and_rpc_functions.sql`):**
+1. **Permissive Database RLS (`migrations/001_init_auth_and_rbac.sql`, `migrations/002_create_messages_table.sql`, `migrations/009_add_messaging_features_and_rpc_functions.sql`):**
    - All RLS policies on `public.profiles`, `public.squads`, `public.squad_members`, and `public.messages` used `USING (true)` / `WITH CHECK (true)`, allowing any holder of the public Supabase anon key to read or mutate any user's squads, direct chats, memberships, and messages.
    - `SECURITY DEFINER` RPCs in migration `009` (`delete_message_for_user`, `delete_multiple_messages_for_user`, `mark_messages_as_delivered`, `mark_messages_as_read`) trusted caller-supplied `p_user_id` without checking `auth.uid()` or `is_squad_member()`.
 2. **Unauthenticated Backend Squad, Message, & Agent Routes:**

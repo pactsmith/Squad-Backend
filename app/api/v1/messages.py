@@ -1,3 +1,4 @@
+import os
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, Body, status
 from fastapi.encoders import jsonable_encoder
@@ -17,6 +18,7 @@ from app.security.squad_access import (
 )
 from app.services.chat_processing_service import (
     ChatProcessingService,
+    _ensure_agent_workflow_on_path,
     build_default_chat_processing_service,
     make_deterministic_agent_reply_id,
 )
@@ -220,12 +222,23 @@ async def send_message(
     }
 
     claim_token = str(uuid.uuid4())
-    outcome, raw_user_msg = msg_repo.claim_message_workflow(
-        user_payload,
-        claim_token=claim_token,
-        lease_seconds=_DEFAULT_LEASE_SECONDS,
-        max_attempts=_MAX_WORKFLOW_ATTEMPTS,
-    )
+    try:
+        outcome, raw_user_msg = msg_repo.claim_message_workflow(
+            user_payload,
+            claim_token=claim_token,
+            lease_seconds=_DEFAULT_LEASE_SECONDS,
+            max_attempts=_MAX_WORKFLOW_ATTEMPTS,
+        )
+    except RuntimeError as exc:
+        if "SUPABASE_SERVICE_ROLE_KEY" in str(exc):
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail={
+                    "code": "service_role_key_missing",
+                    "message": str(exc),
+                },
+            ) from exc
+        raise
     user_msg = _public_user_message(raw_user_msg)
 
     if outcome == "conflict":

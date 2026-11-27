@@ -154,6 +154,20 @@ class PolicyEngine:
             for a in agents
             if a.get("enabled", True)
         ]
+        if not decisions and intent in ("no_executable_agents", "unsupported_agent"):
+            decisions = [
+                {
+                    "agent": "none",
+                    "mode": "none",
+                    "reason": reason,
+                    "confidence": 0.0,
+                    "urgency": "low",
+                    "is_lead": False,
+                    "wait_sec": 0.0,
+                    "intent": intent,
+                    "rule_hit": rule_hit,
+                }
+            ]
         output: dict[str, Any] = {
             "squad_id": squad_id,
             "message_id": message_id,
@@ -216,9 +230,39 @@ class PolicyEngine:
                 trace_id=trace_id,
             )
 
-        # 3. Deterministic rules cascade
+        # 3. Empty executable agent configuration guard for explicit mentions
+        if not any(a.get("enabled", True) for a in agents):
+            has_mention_tokens = bool(
+                re.search(r"(?<![A-Za-z0-9_.])@([A-Za-z0-9_-]+)", text)
+                or message.get("mentions")
+            )
+            if has_mention_tokens:
+                return self._build_silent_output(
+                    squad_id=squad_id,
+                    message_id=msg_id,
+                    agents=agents,
+                    reason="No executable agents are configured for this squad.",
+                    intent="no_executable_agents",
+                    rule_hit="no_executable_agents",
+                    started=started,
+                    trace_id=trace_id,
+                )
+
+        # 3b. Deterministic rules cascade
         rule_eval: RuleEvaluation = evaluate_rules(message, recent, agents)
         if rule_eval.recommended_action == "silence":
+            if getattr(rule_eval, "unsupported_mentions", ()):
+                target = rule_eval.unsupported_mentions[0]
+                return self._build_silent_output(
+                    squad_id=squad_id,
+                    message_id=msg_id,
+                    agents=agents,
+                    reason=f"Unsupported agent mention: '@{target}' has no executable runner in this squad.",
+                    intent="unsupported_agent",
+                    rule_hit="unsupported_agent_mention",
+                    started=started,
+                    trace_id=trace_id,
+                )
             return self._build_silent_output(
                 squad_id=squad_id,
                 message_id=msg_id,
@@ -391,8 +435,14 @@ class PolicyEngine:
                 continue
 
             # Check per-agent cooldown & 10-min rate limit
+            # Explicit mentions bypass the ordinary automatic response cooldown (cooldown_sec = 0.0),
+            # while independent 10-minute rate limits and governance restrictions remain strictly enforced.
             max_10m = int(agent.get("max_msgs_per_10min", self.thresholds.default_max_msgs_per_10min))
-            cooldown_sec = float(agent.get("cooldown_sec", self.thresholds.default_cooldown_sec))
+            cooldown_sec = (
+                0.0
+                if is_explicit_for_agent
+                else float(agent.get("cooldown_sec", self.thresholds.default_cooldown_sec))
+            )
             allowed, limit_reason = self.cooldowns.can_speak(
                 squad_id,
                 aid,

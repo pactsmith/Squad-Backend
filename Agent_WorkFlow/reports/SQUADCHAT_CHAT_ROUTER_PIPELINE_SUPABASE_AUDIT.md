@@ -92,7 +92,7 @@ The normal chat submit handler never asks for classification. Its payload contai
 ## Supabase and schema findings (static only)
 
 - The frontend fetches, inserts, and subscribes to `public.messages` directly through its Supabase client. The normal insert uses `id`, `squad_id`, `sender_id`, `sender_name`, `role_title`, `text`, `type`, `is_agent`, `agent_id`, `tool_used`, `reactions`, and reply/forwarding/read metadata.
-- Migration `002_create_messages_table.sql` defines the base message row with text `id` and `squad_id`; migration `009_add_whatsapp_features_and_rpc_functions.sql` adds the reply/read/delivery and related fields used by the UI. The source definitions are broadly compatible; no confirmed core message-field mismatch was found.
+- Migration `002_create_messages_table.sql` defines the base message row with text `id` and `squad_id`; migration `009_add_messaging_features_and_rpc_functions.sql` adds the reply/read/delivery and related fields used by the UI. The source definitions are broadly compatible; no confirmed core message-field mismatch was found.
 - The backend FastAPI message route is another persistence path, but it does not call the Agent_WorkFlow pipeline. The frontend chat path does not call that route.
 - The worker's `SupabaseWriter` writes a reply to `messages` only when `process_turn(..., write_to_io=True)` is used and the writer is enabled. The local worker's writer is explicitly dry-run and cannot make a live write.
 - `agent_runs` is read by the UI, but the schema file is proposed only. The deployed schema and realtime publication cannot be verified without a prohibited live check.

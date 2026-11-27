@@ -418,7 +418,14 @@ class ChatProcessingService:
         if not isinstance(classification, str):
             classification = None
 
-        if replies:
+        error_code = None
+        if classification == "unsupported_agent":
+            routing_status = "unsupported_agent"
+            error_code = "unsupported_agent"
+        elif classification == "no_executable_agents":
+            routing_status = "no_executable_agents"
+            error_code = "no_executable_agents"
+        elif replies:
             routing_status = "routed"
         elif passed:
             routing_status = "passed"
@@ -434,6 +441,7 @@ class ChatProcessingService:
             classification=classification,
             replies=replies,
             silenced=not replies,
+            error_code=error_code,
         )
 
     @staticmethod
@@ -567,13 +575,19 @@ def build_default_chat_processing_service(
     *,
     squads_repository: Any | None = None,
     messages_repository: Any | None = None,
+    llm_client: Any | None = None,
+    embedder: Any | None = None,
+    shadow_logger: Any | None = None,
 ) -> ChatProcessingService:
-    """Construct ChatProcessingService wired to repositories and fake-safe AgentServicePipeline."""
+    """Construct ChatProcessingService wired to repositories, environment-driven embedder, LLMClient, and ShadowLogger."""
     _ensure_agent_workflow_on_path()
+    import os
     from llm.client import LLMClient
     from main import AgentServicePipeline
-    from orchestrator.embeddings import FakeEmbedder
-    from squad_loader import load_io
+    from orchestrator.embeddings import get_embedder
+    from squad_loader import load_io, load_logging
+
+    ShadowLogger = load_logging("shadow_log").ShadowLogger
 
     if squads_repository is None:
         from app.db.repositories.squads_repo import squads_repo
@@ -584,10 +598,24 @@ def build_default_chat_processing_service(
 
         messages_repository = messages_repo
 
+    if embedder is None:
+        backend_choice = os.getenv("EMBEDDER_BACKEND", "auto").strip().lower()
+        embedder = get_embedder(backend=backend_choice)
+
+    if llm_client is None:
+        provider = os.getenv("LLM_PROVIDER", "").strip().lower() or None
+        fallback_raw = os.getenv("LLM_FALLBACK_ORDER", "").strip() or None
+        fallback_tuple = tuple(p.strip().lower() for p in fallback_raw.split(",") if p.strip()) if fallback_raw else None
+        llm_client = LLMClient(provider=provider, fallback_order=fallback_tuple)
+
+    if shadow_logger is None:
+        shadow_logger = ShadowLogger()
+
     default_settings = load_io("local_source").default_settings()
     pipeline = AgentServicePipeline(
-        embedder=FakeEmbedder(),
-        llm_client=LLMClient(provider="fake", fallback_order=("fake",)),
+        embedder=embedder,
+        llm_client=llm_client,
+        shadow_logger=shadow_logger,
     )
     return ChatProcessingService(
         group_config_repository=RepositoryGroupConfigAdapter(squads_repository),

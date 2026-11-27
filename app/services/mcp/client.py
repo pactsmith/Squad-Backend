@@ -775,7 +775,7 @@ class UniversalMcpClient:
                         "text": f"Active issues for {repo}:\n"
                                 f"• #42: Add Universal MCP Gateway support (Assignee: @raghav)\n"
                                 f"• #38: Enhance multi-tenant credential isolation (Status: Review)\n"
-                                f"• #29: WhatsApp-style message delivery receipts (Status: Completed)"
+                                f"• #29: Modern message delivery receipts (Status: Completed)"
                     }
                 ]
             }
