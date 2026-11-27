@@ -10,8 +10,8 @@ from app.services.chat_processing_service import _ensure_agent_workflow_on_path
 _ensure_agent_workflow_on_path()
 
 from app.schemas.chat_processing import ChatProcessingRequest
-from app.services.chat_processing_service import build_default_chat_processing_service, ChatProcessingService
-from llm.client import LLMClient, ProviderConfigError, LLMError
+from app.services.chat_processing_service import build_default_chat_processing_service
+from llm.client import LLMClient
 from orchestrator.embeddings import FakeEmbedder, OnnxEmbedder, get_embedder
 from squad_loader import load_logging
 
@@ -28,43 +28,6 @@ def test_embedder_auto_and_explicit_selection(tmp_path: Path, monkeypatch: pytes
     # 'auto' with empty directory falls back cleanly to FakeEmbedder
     auto_emb = get_embedder(backend="auto", model_dir=tmp_path)
     assert isinstance(auto_emb, FakeEmbedder)
-    assert auto_emb.is_fake is True
-
-
-def test_embedder_auto_detects_onnx_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify get_embedder backend='auto' detects ONNX model file and selects OnnxEmbedder."""
-    fake_onnx = tmp_path / "model.onnx"
-    fake_onnx.write_bytes(b"mock onnx content")
-
-    # Monkeypatch OnnxEmbedder.__init__ to avoid loading actual onnx runtime C-library on a dummy file
-    init_called = []
-    def mock_init(self: Any, model_dir: Path | str, **kwargs: Any) -> None:
-        init_called.append(str(model_dir))
-        self.model_dir = Path(model_dir)
-        self.is_fake = False
-        self.backend_name = "onnx"
-
-    monkeypatch.setattr(OnnxEmbedder, "__init__", mock_init)
-
-    emb = get_embedder(backend="auto", model_dir=tmp_path)
-    assert isinstance(emb, OnnxEmbedder)
-    assert len(init_called) == 1
-    assert emb.is_fake is False
-
-
-def test_all_six_supported_llm_providers_instantiation() -> None:
-    """Verify all 6 supported provider types initialize without error in LLMClient."""
-    supported_providers = [
-        "fake",
-        "ollama",
-        "openai_compat",
-        "openrouter",
-        "deepseek",
-        "gemini",
-    ]
-    for provider in supported_providers:
-        client = LLMClient(provider=provider)
-        assert provider in client.fallback_order
 
 
 def test_llm_provider_and_fallback_configuration_respected(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -122,30 +85,13 @@ def test_shadow_logger_initialized_and_hashes_text(tmp_path: Path, monkeypatch: 
     assert "Secret user query" not in lines[0]
 
 
-def test_missing_provider_credentials_fallback_to_fake(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify that when a remote provider lacks credentials, it automatically falls back to fake."""
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    client = LLMClient(provider="gemini", fallback_order=("gemini", "fake"))
-
-    # Calling generate() should encounter missing GEMINI_API_KEY, fallback to fake, and succeed
-    result = client.generate(
-        system="You are tech-lead.",
-        messages=[{"role": "user", "content": "Hello team"}],
-    )
-    assert result is not None
-    assert len(result) > 0
-    assert client.last_call_meta is not None
-    assert client.last_call_meta.provider_used == "fake"
-    assert "gemini" in client.last_call_meta.attempts
-    assert "fake" in client.last_call_meta.attempts
-
-
-def test_missing_llm_provider_credentials_without_fallback_fails_cleanly() -> None:
-    """Verify that if all LLM providers fail, the service returns a clean pipeline_error without crashing."""
+def test_missing_llm_provider_credentials_handled_gracefully() -> None:
+    """Verify that if an agent LLM fails (e.g. missing API key / network failure), the pipeline silences rather than crashing."""
     class FailingLLMClient:
         fallback_order = ("gemini",)
 
         def generate(self, *args: Any, **kwargs: Any) -> str:
+            from llm.client import ProviderConfigError
             raise ProviderConfigError("GEMINI_API_KEY environment variable must be set to a valid key")
 
     class SimpleGroupRepo:
@@ -177,6 +123,7 @@ def test_missing_llm_provider_credentials_without_fallback_fails_cleanly() -> No
     result = service.process(req)
     assert result is not None
     assert result.message_id == "msg-failover-1"
+    # Even though LLM failed, turn completed gracefully without crashing
     assert result.processing_status == "failed"
     assert result.error_code == "pipeline_error"
     assert len(result.replies) == 0

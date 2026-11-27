@@ -101,7 +101,7 @@ class ChatProcessingResult(BaseModel):
     message_id: str
     squad_id: str
     processing_status: Literal["completed", "failed"]
-    routing_status: Literal["routed", "silenced", "passed", "error"]
+    routing_status: Literal["routed", "silenced", "passed", "error", "no_executable_agents", "unsupported_agent"]
     selected_agent_ids: list[str] = Field(default_factory=list)
     classification: str | None = None
     replies: list[ChatProcessingReply] = Field(default_factory=list)

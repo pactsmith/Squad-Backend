@@ -210,11 +210,41 @@ _NON_NAME_WORDS = frozenset(
 )
 
 # Default aliases matching SquadChat frontend agentRegistry.js IDs
+# Note: 'ai' and 'synapse' route to 'tech-lead' as the canonical general AI entry point.
 _DEFAULT_AGENT_ALIASES: dict[str, tuple[str, ...]] = {
-    "tech-lead": ("tech-lead", "techlead", "tech_lead", "tech lead", "tl"),
+    "tech-lead": ("tech-lead", "techlead", "tech_lead", "tech lead", "tl", "ai", "synapse"),
     "qa-agent": ("qa-agent", "qaagent", "qa_agent", "qa", "qa agent"),
     "product-mgr": ("product-mgr", "productmgr", "product_mgr", "product", "pm", "product manager"),
 }
+
+# Complete catalog of display template agent IDs from agentRegistry.js.
+# Only tech-lead, qa-agent, and product-mgr have backend executable runners.
+# The remaining 17 agents are display templates; mentions of them are recognized as agent mentions
+# and must never be misclassified as human-to-human.
+_KNOWN_TEMPLATE_AGENT_IDS: frozenset[str] = frozenset({
+    "workspace-router",
+    "backend-eng",
+    "tech-lead",
+    "qa-agent",
+    "product-mgr",
+    "security-agent",
+    "database-arch",
+    "performance-analyst",
+    "research-agent",
+    "content-strat",
+    "market-analyst",
+    "frontend-eng",
+    "ux-designer",
+    "design-systems",
+    "a11y-spec",
+    "compliance-agent",
+    "vuln-researcher",
+    "data-analyst",
+    "devops-agent",
+    "ux-researcher",
+    "ai",
+    "synapse",
+})
 
 
 @dataclass(frozen=True)
@@ -222,6 +252,7 @@ class RuleEvaluation:
     """Pure output of the deterministic rules cascade."""
 
     mentioned_agents: tuple[str, ...] = ()
+    unsupported_mentions: tuple[str, ...] = ()
     replied_to_agent: str | None = None
     is_reply_to_human: bool = False
     is_empty: bool = False
@@ -245,6 +276,11 @@ class RuleEvaluation:
 
 def _normalize_token(value: str) -> str:
     return re.sub(r"[\s_-]+", "", value.strip().lower())
+
+
+_KNOWN_TEMPLATE_AGENT_TOKENS: frozenset[str] = frozenset(
+    _normalize_token(aid) for aid in _KNOWN_TEMPLATE_AGENT_IDS
+)
 
 
 def build_agent_alias_map(agents: Sequence[Mapping[str, Any]]) -> dict[str, str]:
@@ -303,6 +339,32 @@ def detect_agent_mentions(
             found.append(agent_id)
 
     return tuple(found)
+
+
+def detect_unsupported_agent_mentions(
+    message: Mapping[str, Any],
+    agents: Sequence[Mapping[str, Any]],
+) -> tuple[str, ...]:
+    """Detect @mentions of known agent IDs that are not enabled or executable in this squad."""
+    alias_map = build_agent_alias_map(agents)
+    unsupported: list[str] = []
+    seen: set[str] = set()
+
+    def _check(handle: str) -> None:
+        token = _normalize_token(handle)
+        if token in _KNOWN_TEMPLATE_AGENT_TOKENS and token not in alias_map:
+            if handle not in seen:
+                seen.add(handle)
+                unsupported.append(handle)
+
+    for m in message.get("mentions") or ():
+        _check(str(m))
+
+    text = message.get("text") or ""
+    for match in _MENTION_RE.finditer(text):
+        _check(match.group(1))
+
+    return tuple(unsupported)
 
 
 def detect_reply_to_agent(
@@ -476,14 +538,25 @@ def detect_human_to_human(
         return False, None
 
     alias_map = build_agent_alias_map(agents)
+    known_names = extract_human_names(recent, extra_human_names=extra_human_names)
+    known_name_tokens = {_normalize_token(n) for n in known_names}
+
     for match in _MENTION_RE.finditer(text):
         handle = match.group(1)
-        if _normalize_token(handle) not in alias_map:
+        token = _normalize_token(handle)
+        # 1. Recognized agents (configured or template) are NEVER human-to-human
+        if token in alias_map or token in _KNOWN_TEMPLATE_AGENT_TOKENS:
+            continue
+        # 2. Handle matches a known human participant in recent squad history
+        if token in known_name_tokens:
             return True, handle
+        # 3. Explicit vocative pronoun following the mention (e.g. '@rohan tu/tumne...')
+        following_text = text[match.end():]
+        if re.match(r"\s*,?\s+(?:" + "|".join(_H2H_PRONOUN_WORDS) + r")\b", following_text, re.IGNORECASE):
+            return True, handle
+        # Unknown handles like @team, @channel, @all without vocative evidence do NOT trigger H2H
 
     has_pronoun = bool(_H2H_PRONOUN_RE.search(text))
-    known_names = extract_human_names(recent, extra_human_names=extra_human_names)
-
     if has_pronoun:
         for name in known_names:
             pattern = re.compile(rf"\b{re.escape(name)}\b", re.IGNORECASE)
@@ -499,9 +572,11 @@ def detect_human_to_human(
     )
     if vocative_before:
         candidate = vocative_before.group(1)
+        token = _normalize_token(candidate)
         if (
             candidate.lower() not in _NON_NAME_WORDS
-            and _normalize_token(candidate) not in alias_map
+            and token not in alias_map
+            and token not in _KNOWN_TEMPLATE_AGENT_TOKENS
         ):
             return True, candidate
 
@@ -513,9 +588,11 @@ def detect_human_to_human(
     )
     if vocative_after:
         candidate = vocative_after.group(1)
+        token = _normalize_token(candidate)
         if (
             candidate.lower() not in _NON_NAME_WORDS
-            and _normalize_token(candidate) not in alias_map
+            and token not in alias_map
+            and token not in _KNOWN_TEMPLATE_AGENT_TOKENS
         ):
             return True, candidate
 
@@ -592,6 +669,7 @@ def evaluate_rules(
     agent_depth = int(message.get("depth") or (1 if is_agent_sender else 0))
 
     mentioned = detect_agent_mentions(message, agents)
+    unsupported = detect_unsupported_agent_mentions(message, agents)
     replied_agent = detect_reply_to_agent(message, recent, agents)
     reply_human = detect_reply_to_human(message, recent)
     empty = not (text and text.strip())
@@ -621,6 +699,8 @@ def evaluate_rules(
         matched.append("empty_or_whitespace")
     if mentioned:
         matched.append("agent_mention")
+    if unsupported:
+        matched.append("unsupported_agent_mention")
     if replied_agent:
         matched.append("reply_to_agent")
     if reply_human:
@@ -651,8 +731,21 @@ def evaluate_rules(
             rule_intent = "open_question"
         elif replied_agent:
             rule_intent = "followup"
+    elif unsupported:
+        action = "silence"
+        rule_intent = "unsupported_agent"
     elif emoji_only or laughter or reply_human or h2h or short:
         action = "silence"
+        if h2h:
+            rule_intent = "human_to_human"
+        elif reply_human:
+            rule_intent = "reply_to_human"
+        elif emoji_only:
+            rule_intent = "emoji_only"
+        elif laughter:
+            rule_intent = "laughter_or_joke"
+        elif short:
+            rule_intent = "very_short"
     elif blocker_hit:
         action = "speak"
         rule_intent = "blocker"
@@ -667,6 +760,7 @@ def evaluate_rules(
 
     return RuleEvaluation(
         mentioned_agents=mentioned,
+        unsupported_mentions=unsupported,
         replied_to_agent=replied_agent,
         is_reply_to_human=reply_human,
         is_empty=empty,

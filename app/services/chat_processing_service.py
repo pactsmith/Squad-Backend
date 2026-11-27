@@ -418,7 +418,14 @@ class ChatProcessingService:
         if not isinstance(classification, str):
             classification = None
 
-        if replies:
+        error_code = None
+        if classification == "unsupported_agent":
+            routing_status = "unsupported_agent"
+            error_code = "unsupported_agent"
+        elif classification == "no_executable_agents":
+            routing_status = "no_executable_agents"
+            error_code = "no_executable_agents"
+        elif replies:
             routing_status = "routed"
         elif passed:
             routing_status = "passed"
@@ -434,6 +441,7 @@ class ChatProcessingService:
             classification=classification,
             replies=replies,
             silenced=not replies,
+            error_code=error_code,
         )
 
     @staticmethod
