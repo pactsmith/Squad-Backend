@@ -30,7 +30,9 @@ async def health_check():
         "status": "healthy",
         "version": "1.0.0",
         "agent_engine": settings.AGENT_ENGINE,
-        "supabase_connected": bool(settings.SUPABASE_URL and settings.is_service_role_configured)
+        "supabase_connected": bool(settings.SUPABASE_URL and settings.is_service_role_configured),
+        "orchestrator_status": "online",
+        "supported_agents": ["tech-lead", "qa-agent", "product-mgr"],
     }
 
 @app.get("/", tags=["Health & Status"])

@@ -5,6 +5,19 @@ from app.db.session import supabase_client
 from app.schemas.squad import normalize_permanent_agent_ids, validate_permanent_agent_ids
 from datetime import datetime, timezone
 
+def compute_canonical_direct_id(user_1: str, user_2: str) -> str:
+    """Compute deterministic SHA-256 canonical DM identity regardless of participant order."""
+    sorted_ids = sorted([str(user_1).strip(), str(user_2).strip()])
+    pair_digest = hashlib.sha256(f"{sorted_ids[0]}:{sorted_ids[1]}".encode("utf-8")).hexdigest()[:24]
+    return f"dm-{pair_digest}"
+
+
+def compute_legacy_direct_id(user_1: str, user_2: str) -> str:
+    """Compute legacy truncated DM identity (dm-{uid1[:8]}-{uid2[:8]}) for backward compatibility."""
+    sorted_ids = sorted([str(user_1).strip(), str(user_2).strip()])
+    return f"dm-{sorted_ids[0][:8]}-{sorted_ids[1][:8]}"
+
+
 class SquadsRepository:
     def __init__(self, client=None):
         self.client = client or supabase_client
@@ -218,14 +231,36 @@ class SquadsRepository:
         target_title: str = "Direct Chat",
     ) -> Dict[str, Any]:
         """Idempotently resolve or create a 2-participant direct conversation."""
-        sorted_ids = sorted([initiating_user_id, target_user_id])
-        pair_digest = hashlib.sha256(f"{sorted_ids[0]}:{sorted_ids[1]}".encode("utf-8")).hexdigest()[:24]
-        direct_id = f"dm-{pair_digest}"
+        sorted_ids = sorted([str(initiating_user_id).strip(), str(target_user_id).strip()])
+        direct_id = compute_canonical_direct_id(sorted_ids[0], sorted_ids[1])
 
+        # 1. Check canonical direct conversation
         existing = self.get_by_id(direct_id)
         if existing:
             return existing
 
+        # 2. Check legacy direct conversation between same two users to preserve message history
+        legacy_id = compute_legacy_direct_id(sorted_ids[0], sorted_ids[1])
+        existing_legacy = self.get_by_id(legacy_id)
+        if existing_legacy:
+            return existing_legacy
+
+        # 3. Check squad_members for any existing direct chat linking both participants
+        try:
+            m1_res = self.client.from_("squad_members").select("squad_id").eq("user_id", sorted_ids[0]).execute()
+            m2_res = self.client.from_("squad_members").select("squad_id").eq("user_id", sorted_ids[1]).execute()
+            squad_ids_1 = {m["squad_id"] for m in (m1_res.data or []) if isinstance(m, dict) and "squad_id" in m}
+            squad_ids_2 = {m["squad_id"] for m in (m2_res.data or []) if isinstance(m, dict) and "squad_id" in m}
+            common_squad_ids = squad_ids_1.intersection(squad_ids_2)
+            for sid in common_squad_ids:
+                if isinstance(sid, str) and sid.startswith("dm-"):
+                    chat = self.get_by_id(sid)
+                    if chat and chat.get("type") == "direct":
+                        return chat
+        except Exception:
+            pass
+
+        # 4. Create authoritative canonical direct conversation
         payload = {
             "id": direct_id,
             "title": target_title,

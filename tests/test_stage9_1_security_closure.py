@@ -139,8 +139,8 @@ class FakeDirectSquadsRepo:
         target_user_id: str,
         target_title: str = "Direct Chat",
     ) -> dict[str, Any]:
-        sorted_ids = sorted([initiating_user_id, target_user_id])
-        direct_id = f"dm-{sorted_ids[0][:8]}-{sorted_ids[1][:8]}"
+        from app.db.repositories.squads_repo import compute_canonical_direct_id
+        direct_id = compute_canonical_direct_id(initiating_user_id, target_user_id)
         if direct_id in self.squads:
             return deepcopy(self.squads[direct_id])
         row = {
@@ -150,6 +150,7 @@ class FakeDirectSquadsRepo:
             "owner_id": initiating_user_id,
         }
         self.squads[direct_id] = row
+        sorted_ids = sorted([str(initiating_user_id), str(target_user_id)])
         self.memberships[(direct_id, sorted_ids[0])] = {"squad_id": direct_id, "user_id": sorted_ids[0], "role": "member"}
         self.memberships[(direct_id, sorted_ids[1])] = {"squad_id": direct_id, "user_id": sorted_ids[1], "role": "member"}
         return deepcopy(row)
