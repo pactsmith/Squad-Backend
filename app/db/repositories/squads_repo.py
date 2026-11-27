@@ -1,6 +1,7 @@
 import uuid
 from typing import Optional, List, Dict, Any
 from app.db.session import supabase_client
+from app.schemas.squad import normalize_permanent_agent_ids, validate_permanent_agent_ids
 from datetime import datetime, timezone
 
 class SquadsRepository:
@@ -33,7 +34,8 @@ class SquadsRepository:
                 squad_obj["title"] = squad_obj.get("title") or squad_obj.get("name")
                 squad_obj["icon"] = squad_obj.get("icon") or squad_obj.get("avatar_emoji") or "hub"
                 squad_obj["ownerId"] = squad_obj.get("owner_id")
-                squad_obj["permanentAgentIds"] = squad_obj.get("permanent_agent_ids") or []
+                raw_agents = squad_obj.get("permanent_agent_ids")
+                squad_obj["permanentAgentIds"] = list(raw_agents) if isinstance(raw_agents, list) else []
                 squad_obj["connectedTools"] = squad_obj.get("connected_tools") or []
                 squad_obj["isPinned"] = bool(m.get("is_pinned", False))
                 squad_obj["isArchived"] = bool(m.get("is_archived", False))
@@ -52,7 +54,8 @@ class SquadsRepository:
             data["title"] = data.get("title") or data.get("name")
             data["icon"] = data.get("icon") or data.get("avatar_emoji") or "hub"
             data["ownerId"] = data.get("owner_id")
-            data["permanentAgentIds"] = data.get("permanent_agent_ids") or []
+            raw_agents = data.get("permanent_agent_ids")
+            data["permanentAgentIds"] = list(raw_agents) if isinstance(raw_agents, list) else []
             data["connectedTools"] = data.get("connected_tools") or []
         return data
 
@@ -61,6 +64,14 @@ class SquadsRepository:
         title = squad_data.get("title") or squad_data.get("name", "New Squad")
         icon = squad_data.get("icon") or squad_data.get("avatar_emoji") or "hub"
         owner = creator_id or squad_data.get("owner_id") or squad_data.get("ownerId")
+
+        if "permanent_agent_ids" in squad_data and squad_data["permanent_agent_ids"] is not None:
+            raw_agent_ids = squad_data["permanent_agent_ids"]
+        elif "permanentAgentIds" in squad_data and squad_data["permanentAgentIds"] is not None:
+            raw_agent_ids = squad_data["permanentAgentIds"]
+        else:
+            raw_agent_ids = None
+        permanent_agent_ids = normalize_permanent_agent_ids(raw_agent_ids)
 
         payload = {
             "id": squad_id,
@@ -76,7 +87,7 @@ class SquadsRepository:
                 "aiRecordingConsentRequired": True,
                 "allowMemberAgentInvoking": True
             },
-            "permanent_agent_ids": squad_data.get("permanent_agent_ids") or squad_data.get("permanentAgentIds", ["backend-eng", "qa-agent"]),
+            "permanent_agent_ids": permanent_agent_ids,
             "connected_tools": squad_data.get("connected_tools") or squad_data.get("connectedTools", [])
         }
 
@@ -134,9 +145,9 @@ class SquadsRepository:
         elif "connectedTools" in update_data and update_data["connectedTools"] is not None:
             payload["connected_tools"] = update_data["connectedTools"]
         if "permanent_agent_ids" in update_data and update_data["permanent_agent_ids"] is not None:
-            payload["permanent_agent_ids"] = update_data["permanent_agent_ids"]
+            payload["permanent_agent_ids"] = validate_permanent_agent_ids(update_data["permanent_agent_ids"])
         elif "permanentAgentIds" in update_data and update_data["permanentAgentIds"] is not None:
-            payload["permanent_agent_ids"] = update_data["permanentAgentIds"]
+            payload["permanent_agent_ids"] = validate_permanent_agent_ids(update_data["permanentAgentIds"])
 
         if payload:
             res = self.client.from_("squads").update(payload).eq("id", squad_id).execute()
@@ -156,6 +167,12 @@ class SquadsRepository:
             "squad_id, user_id, role, cleared_at, joined_at, is_pinned, is_archived, is_muted, is_favourite, is_unread, profiles(id, full_name, username, email, avatar_url, role_title, is_online, last_seen_at)"
         ).eq("squad_id", squad_id).execute()
         return res.data or []
+
+    def get_membership(self, squad_id: str, user_id: str) -> Optional[Dict[str, Any]]:
+        res = self.client.from_("squad_members").select(
+            "squad_id, user_id, role"
+        ).eq("squad_id", squad_id).eq("user_id", user_id).maybe_single().execute()
+        return res.data
 
     def add_member(self, squad_id: str, user_id: str, role: str = "member") -> Dict[str, Any]:
         res = self.client.from_("squad_members").upsert({
