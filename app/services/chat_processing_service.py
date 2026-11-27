@@ -567,6 +567,7 @@ def build_default_chat_processing_service(
     *,
     squads_repository: Any | None = None,
     messages_repository: Any | None = None,
+    llm_client: Any | None = None,
 ) -> ChatProcessingService:
     """Construct ChatProcessingService wired to repositories and fake-safe AgentServicePipeline."""
     _ensure_agent_workflow_on_path()
@@ -584,10 +585,13 @@ def build_default_chat_processing_service(
 
         messages_repository = messages_repo
 
+    if llm_client is None:
+        llm_client = LLMClient(provider="fake", fallback_order=("fake",))
+
     default_settings = load_io("local_source").default_settings()
     pipeline = AgentServicePipeline(
         embedder=FakeEmbedder(),
-        llm_client=LLMClient(provider="fake", fallback_order=("fake",)),
+        llm_client=llm_client,
     )
     return ChatProcessingService(
         group_config_repository=RepositoryGroupConfigAdapter(squads_repository),

@@ -83,7 +83,13 @@ def get_messages_repository() -> MessagesRepository:
 
 
 def get_chat_processing_service() -> ChatProcessingService:
-    return build_default_chat_processing_service()
+    provider = os.getenv("LLM_PROVIDER", "").strip().lower()
+    llm_client = None
+    if provider and provider != "fake":
+        _ensure_agent_workflow_on_path()
+        from llm.client import LLMClient
+        llm_client = LLMClient(provider=provider)
+    return build_default_chat_processing_service(llm_client=llm_client)
 
 def _resolve_verified_user_id(
     principal: AuthenticatedPrincipal | AuthorizedSquadContext,
